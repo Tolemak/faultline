@@ -23,10 +23,7 @@ final readonly class EnvelopeParser
         $length = \strlen($body);
 
         $headerLine = $this->readLine($body, $position);
-        if ('' === trim($headerLine)) {
-            throw IngestException::invalidPayload('Envelope header is missing.');
-        }
-        $headers = $this->json->decodeObject($headerLine);
+        $headers = $this->parseHeader($headerLine);
 
         $items = [];
         while ($position < $length) {
@@ -49,6 +46,18 @@ final readonly class EnvelopeParser
         }
 
         return new Envelope($headers, $items);
+    }
+
+    /**
+     * @return array<mixed>
+     */
+    public function parseHeader(string $line): array
+    {
+        if ('' === trim($line)) {
+            throw IngestException::invalidPayload('Envelope header is missing.');
+        }
+
+        return $this->json->decodeObject($line);
     }
 
     private function readPayload(string $body, int &$position, mixed $declaredLength): string

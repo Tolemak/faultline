@@ -6,6 +6,7 @@ namespace App\Controller\Api;
 
 use App\Ingest\CorsPolicy;
 use App\Ingest\IngestException;
+use App\Ingest\IngestFailureLimiter;
 use App\Ingest\Ingestor;
 use App\Repository\ProjectRepository;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -21,6 +22,7 @@ final readonly class IngestController
         private ProjectRepository $projects,
         private CorsPolicy $cors,
         private Ingestor $ingestor,
+        private IngestFailureLimiter $failures,
     ) {
     }
 
@@ -29,6 +31,12 @@ final readonly class IngestController
     {
         $project = $this->projects->find($projectId);
         if (null === $project) {
+            try {
+                $this->failures->hit($request);
+            } catch (IngestException $e) {
+                return $this->error($e);
+            }
+
             return self::unknownProject();
         }
 

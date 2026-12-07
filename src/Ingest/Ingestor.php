@@ -22,6 +22,7 @@ final readonly class Ingestor
         private EnvelopeParser $envelopeParser,
         private SentryKeyExtractor $keys,
         private IngestRateLimiter $rateLimiter,
+        private IngestFailureLimiter $failures,
         private MessageBusInterface $bus,
         private ClockInterface $clock,
     ) {
@@ -32,23 +33,47 @@ final readonly class Ingestor
         $this->bodyDecoder->assertDeclaredLength($request->headers->get('Content-Length'));
 
         $key = $this->keys->fromRequest($request);
-        if (null !== $key) {
-            $this->authorize($project, $key);
-        }
-
-        $body = $this->bodyDecoder->decode($request->getContent(), $request->headers->get('Content-Encoding'));
-
-        return self::ENDPOINT_STORE === $endpoint
-            ? $this->ingestStore($project, $body, $key)
-            : $this->ingestEnvelope($project, $body, $key);
-    }
-
-    private function ingestStore(Project $project, string $body, ?string $key): string
-    {
+        $encoding = $request->headers->get('Content-Encoding');
+        $headerLine = null;
         if (null === $key) {
+            if (self::ENDPOINT_STORE === $endpoint) {
+                $this->failures->assertAllowed($request);
+                $this->failures->hit($request);
+                throw IngestException::unauthorized();
+            }
+
+            $this->failures->assertAllowed($request);
+            try {
+                $headerLine = $this->bodyDecoder->decodeFirstLine($request->getContent(), $encoding);
+                $headers = $this->envelopeParser->parseHeader($headerLine);
+            } catch (IngestException $e) {
+                $this->failures->hit($request);
+                throw $e;
+            }
+            $key = $this->keys->fromDsn($headers['dsn'] ?? null);
+            if (null === $key) {
+                $this->failures->hit($request);
+                throw IngestException::unauthorized();
+            }
+        }
+        if (!hash_equals($project->getPublicKey(), $key)) {
+            $this->failures->hit($request);
             throw IngestException::unauthorized();
         }
+        $this->rateLimiter->consume($project);
 
+        $body = $this->bodyDecoder->decode($request->getContent(), $encoding);
+        if (null !== $headerLine && $body !== $headerLine && !str_starts_with($body, $headerLine."\n")) {
+            throw IngestException::invalidPayload('Envelope header changed during decompression.');
+        }
+
+        return self::ENDPOINT_STORE === $endpoint
+            ? $this->ingestStore($project, $body)
+            : $this->ingestEnvelope($project, $body);
+    }
+
+    private function ingestStore(Project $project, string $body): string
+    {
         $event = $this->json->decodeObject($body);
         $eventId = EventId::normalize($event['event_id'] ?? null) ?? EventId::generate();
         $this->dispatch($project, $eventId, $body);
@@ -56,14 +81,9 @@ final readonly class Ingestor
         return $eventId;
     }
 
-    private function ingestEnvelope(Project $project, string $body, ?string $key): string
+    private function ingestEnvelope(Project $project, string $body): string
     {
         $envelope = $this->envelopeParser->parse($body);
-
-        if (null === $key) {
-            $key = $this->keys->fromDsn($envelope->header('dsn')) ?? throw IngestException::unauthorized();
-            $this->authorize($project, $key);
-        }
 
         $events = $envelope->eventItems();
         if (\count($events) > 1) {
@@ -80,15 +100,6 @@ final readonly class Ingestor
         }
 
         return $responseId ?? '';
-    }
-
-    private function authorize(Project $project, string $key): void
-    {
-        if (!hash_equals($project->getPublicKey(), $key)) {
-            throw IngestException::unauthorized();
-        }
-
-        $this->rateLimiter->consume($project);
     }
 
     private function dispatch(Project $project, string $eventId, string $payload): void
