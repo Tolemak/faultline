@@ -3,6 +3,7 @@ parameters:
     env(DATABASE_URL): 'postgresql://faultline@127.0.0.1:5432/faultline?serverVersion=18&charset=utf8'
     env(MESSENGER_TRANSPORT_DSN): 'doctrine://default?auto_setup=0'
     env(INGEST_RATE_LIMIT): '300'
+    env(INGEST_FAILURE_RATE_LIMIT): '30'
     env(ANONYMOUS_RATE_LIMIT): '120'
     env(TRUSTED_PROXIES): ''
     env(TELEGRAM_BOT_TOKEN): ''
@@ -10,7 +11,7 @@ parameters:
     env(DIGEST_TOKEN): ''
     env(FAULTLINE_DEMO): '0'
     faultline.ingest.max_wire_bytes: 1048576
-    faultline.ingest.max_inflated_bytes: 8388608
+    faultline.ingest.max_inflated_bytes: 1048576
     faultline.ingest.json_max_depth: 64
     faultline.ingest.envelope_max_items: 100
 

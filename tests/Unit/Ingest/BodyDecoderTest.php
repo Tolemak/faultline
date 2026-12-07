@@ -69,6 +69,24 @@ final class BodyDecoderTest extends TestCase
         $this->assertStatus(413, fn () => $this->decoder->decode($bomb, 'gzip'));
     }
 
+    public function testReadsFirstLineAtHeaderLimit(): void
+    {
+        $decoder = new BodyDecoder(1_048_576, 1_048_576);
+        $line = str_repeat(' ', 48 * 1024);
+        $body = (string) gzencode($line."\nnext line");
+
+        self::assertSame($line, $decoder->decodeFirstLine($body, 'gzip'));
+    }
+
+    public function testRejectsFirstLineBeyondHeaderLimit(): void
+    {
+        $decoder = new BodyDecoder(1_048_576, 1_048_576);
+        $line = str_repeat(' ', 48 * 1024 + 1)."\n";
+
+        $this->assertStatus(413, fn () => $decoder->decodeFirstLine($line, null));
+        $this->assertStatus(413, fn () => $decoder->decodeFirstLine((string) gzencode($line), 'gzip'));
+    }
+
     public function testRejectsCorruptGzip(): void
     {
         $this->assertStatus(400, fn () => $this->decoder->decode('not gzip at all', 'gzip'));

@@ -16,7 +16,7 @@ Self-hosted error tracker that speaks the Sentry protocol, so apps keep using th
 - `POST /api/{projectId}/envelope/` and `POST /api/{projectId}/store/`
 - Auth from `X-Sentry-Auth` (`sentry_key=`), the `sentry_key` query param, or the envelope header `dsn`. Wrong key → 401, unknown project → 404.
 - Envelope: header line, then items (item header + payload, `length` optional). Only `event` items are stored. `transaction`, `session`, `client_report`, `attachment` etc. are accepted and dropped, so SDKs never retry.
-- `Content-Encoding`: gzip, deflate, none. Body limit 1 MiB on the wire, 8 MiB after inflating, checked while inflating (no zip bombs). JSON depth limit.
+- `Content-Encoding`: gzip, deflate, none. Body limit 1 MiB on the wire and 1 MiB after inflating by default. DSN authentication reads up to 48 KiB of envelope header and scans at most 64 KiB of compressed input. JSON depth limit.
 - Response `{"id": "<event_id>"}`. Rate limited per project key → 429 + `Retry-After` + `X-Sentry-Rate-Limits`.
 - CORS for browser SDKs: allowed origins per project, preflight handled.
 

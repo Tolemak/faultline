@@ -9,6 +9,9 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
 final readonly class BodyDecoder
 {
     private const int CHUNK_SIZE = 1024;
+    private const int HEADER_WIRE_CHUNK_SIZE = 8;
+    private const int MAX_HEADER_BYTES = 48 * 1024;
+    private const int MAX_HEADER_WIRE_BYTES = 64 * 1024;
 
     public function __construct(
         #[Autowire(param: 'faultline.ingest.max_wire_bytes')]
@@ -27,6 +30,16 @@ final readonly class BodyDecoder
 
     public function decode(string $body, ?string $contentEncoding): string
     {
+        return $this->decodeBody($body, $contentEncoding, false);
+    }
+
+    public function decodeFirstLine(string $body, ?string $contentEncoding): string
+    {
+        return $this->decodeBody($body, $contentEncoding, true);
+    }
+
+    private function decodeBody(string $body, ?string $contentEncoding, bool $firstLineOnly): string
+    {
         if (\strlen($body) > $this->maxWireBytes) {
             throw IngestException::payloadTooLarge();
         }
@@ -34,59 +47,72 @@ final readonly class BodyDecoder
         $encoding = strtolower(trim((string) $contentEncoding));
 
         return match ($encoding) {
-            '', 'identity', 'none' => $this->plain($body),
-            'gzip', 'x-gzip' => $this->inflate($body, \ZLIB_ENCODING_GZIP),
-            'deflate' => $this->inflateDeflate($body),
+            '', 'identity', 'none' => $this->plain($body, $firstLineOnly),
+            'gzip', 'x-gzip' => $this->inflate($body, \ZLIB_ENCODING_GZIP, $firstLineOnly),
+            'deflate' => $this->inflateDeflate($body, $firstLineOnly),
             default => throw IngestException::unsupportedEncoding($encoding),
         };
     }
 
-    private function plain(string $body): string
+    private function plain(string $body, bool $firstLineOnly): string
     {
-        if (\strlen($body) > $this->maxInflatedBytes) {
-            throw IngestException::payloadTooLarge();
+        $limit = $this->inflatedLimit($firstLineOnly);
+        if ($firstLineOnly) {
+            $length = strcspn($body, "\n", 0, $limit + 1);
+            $this->assertInflatedSize($length, $limit);
+
+            return substr($body, 0, $length);
         }
+
+        $this->assertInflatedSize(\strlen($body), $limit);
 
         return $body;
     }
 
-    private function inflateDeflate(string $body): string
+    private function inflateDeflate(string $body, bool $firstLineOnly): string
     {
         try {
-            return $this->inflate($body, \ZLIB_ENCODING_DEFLATE);
+            return $this->inflate($body, \ZLIB_ENCODING_DEFLATE, $firstLineOnly);
         } catch (IngestException $e) {
             if (!$e->isInvalidPayload()) {
                 throw $e;
             }
 
-            return $this->inflate($body, \ZLIB_ENCODING_RAW);
+            return $this->inflate($body, \ZLIB_ENCODING_RAW, $firstLineOnly);
         }
     }
 
-    private function inflate(string $body, int $encoding): string
+    private function inflate(string $body, int $encoding, bool $firstLineOnly): string
     {
         $context = inflate_init($encoding);
         if (false === $context) {
             throw IngestException::invalidPayload('Cannot initialise decompression.');
         }
 
+        $chunkSize = $firstLineOnly ? self::HEADER_WIRE_CHUNK_SIZE : self::CHUNK_SIZE;
+        $limit = $this->inflatedLimit($firstLineOnly);
+        $length = \strlen($body);
         $output = '';
-        foreach (str_split($body, self::CHUNK_SIZE) as $chunk) {
-            $output .= $this->inflateChunk($context, $chunk, \ZLIB_SYNC_FLUSH);
-            $this->assertInflatedSize($output);
-            if (\ZLIB_STREAM_END === inflate_get_status($context)) {
+
+        for ($offset = 0;; $offset += $chunkSize) {
+            if ($firstLineOnly && $offset >= self::MAX_HEADER_WIRE_BYTES && $offset < $length) {
+                throw IngestException::payloadTooLarge();
+            }
+
+            $chunk = substr($body, $offset, $chunkSize);
+            $part = $this->inflateChunk($context, $chunk, '' === $chunk ? \ZLIB_FINISH : \ZLIB_SYNC_FLUSH);
+            $newline = $firstLineOnly ? strpos($part, "\n") : false;
+            $this->assertInflatedSize(\strlen($output) + (false === $newline ? \strlen($part) : $newline), $limit);
+            $output .= false === $newline ? $part : substr($part, 0, $newline);
+
+            if (false !== $newline || \ZLIB_STREAM_END === inflate_get_status($context)) {
                 return $output;
             }
+
+            if ('' === $chunk) {
+                throw IngestException::invalidPayload('Compressed body is truncated.');
+            }
         }
-
-        $output .= $this->inflateChunk($context, '', \ZLIB_FINISH);
-        $this->assertInflatedSize($output);
-
-        if (\ZLIB_STREAM_END !== inflate_get_status($context)) {
-            throw IngestException::invalidPayload('Compressed body is truncated.');
-        }
-
-        return $output;
     }
 
     private function inflateChunk(\InflateContext $context, string $chunk, int $flush): string
@@ -99,9 +125,14 @@ final readonly class BodyDecoder
         return $part;
     }
 
-    private function assertInflatedSize(string $output): void
+    private function inflatedLimit(bool $firstLineOnly): int
     {
-        if (\strlen($output) > $this->maxInflatedBytes) {
+        return $firstLineOnly ? min(self::MAX_HEADER_BYTES, $this->maxInflatedBytes) : $this->maxInflatedBytes;
+    }
+
+    private function assertInflatedSize(int $size, int $limit): void
+    {
+        if ($size > $limit) {
             throw IngestException::payloadTooLarge();
         }
     }
