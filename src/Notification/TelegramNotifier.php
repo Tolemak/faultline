@@ -33,8 +33,13 @@ final readonly class TelegramNotifier implements IssueNotifierInterface
 
     public function notify(Issue $issue, IssueChange $change): void
     {
+        $this->send($issue, $change);
+    }
+
+    public function send(Issue $issue, IssueChange $change): bool
+    {
         if (!$this->isEnabled()) {
-            return;
+            return false;
         }
 
         try {
@@ -48,12 +53,16 @@ final readonly class TelegramNotifier implements IssueNotifierInterface
                 'timeout' => 5,
             ])->getStatusCode();
 
-            if (200 !== $status) {
-                $this->logger->warning('Telegram notification failed: {reason}', ['reason' => 'HTTP '.$status]);
+            if (200 === $status) {
+                return true;
             }
+
+            $this->logger->warning('Telegram notification failed: {reason}', ['reason' => 'HTTP '.$status]);
         } catch (ExceptionInterface $e) {
             $this->logger->warning('Telegram notification failed: {reason}', ['reason' => $this->redact($e->getMessage())]);
         }
+
+        return false;
     }
 
     private function redact(string $text): string

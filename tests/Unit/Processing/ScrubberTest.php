@@ -175,4 +175,30 @@ final class ScrubberTest extends TestCase
         self::assertNull($scrubbed->exceptions[0]['type']);
         self::assertNull($scrubbed->exceptions[0]['value']);
     }
+
+    public function testScrubsExceptionMechanismAndFrameContext(): void
+    {
+        $event = EventFactory::normalized([
+            'exception' => ['values' => [[
+                'mechanism' => ['type' => 'generic', 'data' => ['token' => 'secret', 'card' => '4111111111111111'], 0 => '4111111111111111'],
+                'stacktrace' => ['frames' => [[
+                    'function' => 'pay',
+                    'pre_context' => ['before 4111111111111111', 'unchanged'],
+                    'context_line' => 'pay 4111111111111111',
+                    'post_context' => ['after DE89370400440532013000'],
+                    'vars' => ['password' => 'secret', 'iban' => 'DE89370400440532013000'],
+                ]]],
+            ]]],
+        ]);
+
+        $exception = (new Scrubber())->scrubEvent($event)->exceptions[0];
+        $frame = $exception['frames'][0];
+
+        self::assertSame(['type' => 'generic', 'data' => ['token' => Scrubber::FILTERED, 'card' => '[card]'], 0 => '[card]'], $exception['mechanism']);
+        self::assertSame('pay', $frame['function']);
+        self::assertSame(['before [card]', 'unchanged'], $frame['pre_context']);
+        self::assertSame('pay [card]', $frame['context_line']);
+        self::assertSame(['after [iban]'], $frame['post_context']);
+        self::assertSame(['password' => Scrubber::FILTERED, 'iban' => '[iban]'], $frame['vars']);
+    }
 }
