@@ -32,7 +32,7 @@ final readonly class DigestQuery
     {
         $to = $this->clock->now();
         $from = $to->modify(\sprintf('-%d hours', self::WINDOW_HOURS));
-        $recentEvents = $this->recentEventCounts($from);
+        $recentEvents = $this->recentEventCounts($from, $to);
 
         return [
             'generated_at' => $to->format(\DATE_ATOM),
@@ -41,8 +41,8 @@ final readonly class DigestQuery
                 'events' => array_sum($recentEvents),
                 'open_issues' => $this->openIssues(),
             ],
-            'new_issues' => $this->present($this->issuesSince('firstSeen', $from), $recentEvents),
-            'regressions' => $this->present($this->issuesSince('regressedAt', $from), $recentEvents),
+            'new_issues' => $this->present($this->issuesInWindow('firstSeen', $from, $to), $recentEvents),
+            'regressions' => $this->present($this->issuesInWindow('regressedAt', $from, $to), $recentEvents),
             'top_issues' => $this->present($this->loadIssues(array_slice(array_keys($recentEvents), 0, self::TOP)), $recentEvents),
         ];
     }
@@ -50,7 +50,7 @@ final readonly class DigestQuery
     /**
      * @return list<Issue>
      */
-    private function issuesSince(string $field, \DateTimeImmutable $from): array
+    private function issuesInWindow(string $field, \DateTimeImmutable $from, \DateTimeImmutable $to): array
     {
         /** @var list<Issue> $issues */
         $issues = $this->entityManager->createQueryBuilder()
@@ -58,7 +58,9 @@ final readonly class DigestQuery
             ->from(Issue::class, 'i')
             ->join('i.project', 'p')
             ->where(\sprintf('i.%s >= :from', $field))
+            ->andWhere(\sprintf('i.%s <= :to', $field))
             ->setParameter('from', $from)
+            ->setParameter('to', $to)
             ->orderBy('i.'.$field, 'DESC')
             ->setMaxResults(self::LIMIT)
             ->getQuery()
@@ -97,11 +99,11 @@ final readonly class DigestQuery
     /**
      * @return array<int, int>
      */
-    private function recentEventCounts(\DateTimeImmutable $from): array
+    private function recentEventCounts(\DateTimeImmutable $from, \DateTimeImmutable $to): array
     {
         $rows = $this->connection->fetchAllAssociative(
-            'SELECT issue_id, COUNT(*) AS events FROM event WHERE received_at >= :from GROUP BY issue_id ORDER BY events DESC, issue_id DESC',
-            ['from' => $from->format('Y-m-d H:i:s')],
+            'SELECT issue_id, COUNT(*) AS events FROM event WHERE received_at >= :from AND received_at <= :to GROUP BY issue_id ORDER BY events DESC, issue_id DESC',
+            ['from' => $from->format('Y-m-d H:i:s'), 'to' => $to->format('Y-m-d H:i:s')],
         );
 
         $counts = [];

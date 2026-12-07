@@ -111,7 +111,7 @@ final class Scrubber
     {
         $scrubbed = [];
         foreach ($map as $key => $value) {
-            $scrubbed[$key] = $this->isSensitiveKey($key) ? self::FILTERED : $this->scrub($value);
+            $scrubbed[$key] = $this->isSensitiveKey((string) $key) ? self::FILTERED : $this->scrub($value);
         }
 
         return $scrubbed;
@@ -180,14 +180,17 @@ final class Scrubber
         foreach ($exceptions as $exception) {
             $frames = [];
             foreach ($exception['frames'] as $frame) {
-                if (\is_array($frame['vars'] ?? null)) {
-                    $frame['vars'] = $this->scrub($frame['vars']);
+                foreach (['pre_context', 'context_line', 'post_context', 'vars'] as $field) {
+                    if (isset($frame[$field])) {
+                        $frame[$field] = $this->scrub($frame[$field]);
+                    }
                 }
                 $frames[] = $frame;
             }
 
             $exception['type'] = null === $exception['type'] ? null : $this->scrubString($exception['type']);
             $exception['value'] = null === $exception['value'] ? null : $this->scrubString($exception['value']);
+            $exception['mechanism'] = null === $exception['mechanism'] ? null : $this->scrubMap($exception['mechanism']);
             $exception['frames'] = $frames;
             $scrubbed[] = $exception;
         }
