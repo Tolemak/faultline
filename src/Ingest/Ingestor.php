@@ -90,16 +90,20 @@ final readonly class Ingestor
             $this->rateLimiter->consume($project, \count($events) - 1);
         }
 
-        $responseId = EventId::normalize($envelope->header('event_id'));
+        $headerId = EventId::normalize($envelope->header('event_id'));
+        $pending = [];
 
-        foreach ($events as $item) {
+        foreach ($events as $index => $item) {
             $event = $this->json->decodeObject($item->payload);
-            $eventId = EventId::normalize($event['event_id'] ?? null) ?? $responseId ?? EventId::generate();
-            $this->dispatch($project, $eventId, $item->payload);
-            $responseId ??= $eventId;
+            $eventId = EventId::normalize($event['event_id'] ?? null) ?? (0 === $index ? $headerId : null) ?? EventId::generate();
+            $pending[] = ['id' => $eventId, 'payload' => $item->payload];
         }
 
-        return $responseId ?? '';
+        foreach ($pending as $event) {
+            $this->dispatch($project, $event['id'], $event['payload']);
+        }
+
+        return $headerId ?? $pending[0]['id'] ?? '';
     }
 
     private function dispatch(Project $project, string $eventId, string $payload): void

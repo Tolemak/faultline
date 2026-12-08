@@ -15,6 +15,7 @@ use App\Ingest\JsonDecoder;
 use App\Ingest\SentryKeyExtractor;
 use App\Message\ProcessEvent;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Clock\MockClock;
@@ -31,6 +32,7 @@ final class IngestorTest extends TestCase
     private const string KEY = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
     private const string DSN_HEADER = '{"dsn":"https://'.self::KEY.'@errors.example.com/1"}';
     private const string EVENT_ID = '9ec79c33ec9942ab8353589fcb2e04dc';
+    private const string ITEM_EVENT_ID = 'ac8c2f438c394fdc936109b33d4bdcec';
     private const int INFLATED_LIMIT = 4096;
 
     private Project $project;
@@ -129,6 +131,53 @@ final class IngestorTest extends TestCase
         $this->limiter->expects(self::once())->method('create')->with('project-1')->willReturn(new NoLimiter());
 
         self::assertSame(self::EVENT_ID, $this->ingestor->ingest($this->project, $request, Ingestor::ENDPOINT_ENVELOPE));
+    }
+
+    #[TestWith([self::EVENT_ID, null])]
+    #[TestWith([null, null])]
+    #[TestWith([self::EVENT_ID, self::ITEM_EVENT_ID])]
+    #[TestWith([null, self::ITEM_EVENT_ID])]
+    public function testAssignsEventIdsToEachEnvelopeItem(?string $headerId, ?string $firstItemId): void
+    {
+        $header = null === $headerId ? '{}' : '{"event_id":"'.$headerId.'"}';
+        $first = null === $firstItemId ? '{"message":"first"}' : '{"event_id":"'.$firstItemId.'","message":"first"}';
+        $payloads = [$first, '{"message":"second"}', '{"message":"third"}'];
+        $separator = "\n{\"type\":\"event\"}\n";
+        $request = Request::create('/?sentry_key='.self::KEY, 'POST', content: $header.$separator.implode($separator, $payloads));
+        $messages = [];
+        $this->bus->expects(self::exactly(3))->method('dispatch')->willReturnCallback(static function (ProcessEvent $message) use (&$messages): Envelope {
+            $messages[] = $message;
+
+            return new Envelope($message);
+        });
+        $this->limiter->expects(self::exactly(2))->method('create')->with('project-1')->willReturn(new NoLimiter());
+
+        $responseId = $this->ingestor->ingest($this->project, $request, Ingestor::ENDPOINT_ENVELOPE);
+
+        self::assertSame($payloads, array_column($messages, 'payload'));
+        $ids = array_column($messages, 'eventId');
+        self::assertCount(3, array_unique($ids));
+        self::assertArrayHasKey(0, $ids);
+        self::assertSame($headerId ?? $ids[0], $responseId);
+        $expectedFirstId = $firstItemId ?? $headerId;
+        if (null !== $expectedFirstId) {
+            self::assertSame($expectedFirstId, $ids[0]);
+        }
+        foreach ($ids as $id) {
+            self::assertMatchesRegularExpression('/^[a-f0-9]{32}$/', $id);
+        }
+        self::assertNotContains($headerId, \array_slice($ids, 1));
+    }
+
+    #[TestWith(['{'])]
+    #[TestWith(['[1]'])]
+    public function testRejectsEnvelopeWithMalformedLaterEventBeforeDispatching(string $payload): void
+    {
+        $request = Request::create('/', 'POST', content: self::DSN_HEADER."\n{\"type\":\"event\"}\n{\"message\":\"first\"}\n{\"type\":\"event\"}\n".$payload);
+        $this->bus->expects(self::never())->method('dispatch');
+        $this->limiter->expects(self::exactly(2))->method('create')->with('project-1')->willReturn(new NoLimiter());
+
+        $this->assertStatus(400, $request, Ingestor::ENDPOINT_ENVELOPE);
     }
 
     public function testRateLimitsRepeatedAuthenticationFailuresPerClientIp(): void

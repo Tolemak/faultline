@@ -146,7 +146,6 @@ class Issue
         $this->title = $title;
         $this->culprit = $culprit;
         $this->level = $level;
-        ++$this->eventCount;
 
         if ($seenAt > $this->lastSeen) {
             $this->lastSeen = $seenAt;
