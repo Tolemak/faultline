@@ -169,6 +169,28 @@ final class IngestorTest extends TestCase
         self::assertNotContains($headerId, \array_slice($ids, 1));
     }
 
+    public function testRetriedEnvelopeWithHeaderIdKeepsItemIds(): void
+    {
+        $separator = '
+{"type":"event"}
+';
+        $content = '{"event_id":"'.self::EVENT_ID.'"}'.$separator.'{"message":"a"}'.$separator.'{"message":"b"}';
+        $runs = [];
+        $this->bus->method('dispatch')->willReturnCallback(static function (ProcessEvent $message) use (&$runs): Envelope {
+            $runs[] = $message->eventId;
+
+            return new Envelope($message);
+        });
+        $this->limiter->method('create')->willReturn(new NoLimiter());
+
+        $this->ingestor->ingest($this->project, Request::create('/?sentry_key='.self::KEY, 'POST', content: $content), Ingestor::ENDPOINT_ENVELOPE);
+        $this->ingestor->ingest($this->project, Request::create('/?sentry_key='.self::KEY, 'POST', content: $content), Ingestor::ENDPOINT_ENVELOPE);
+
+        self::assertCount(4, $runs);
+        self::assertSame([$runs[0], $runs[1]], [$runs[2], $runs[3]]);
+        self::assertNotSame($runs[0], $runs[1]);
+    }
+
     #[TestWith(['{'])]
     #[TestWith(['[1]'])]
     public function testRejectsEnvelopeWithMalformedLaterEventBeforeDispatching(string $payload): void

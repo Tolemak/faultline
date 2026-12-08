@@ -95,7 +95,7 @@ final readonly class Ingestor
 
         foreach ($events as $index => $item) {
             $event = $this->json->decodeObject($item->payload);
-            $eventId = EventId::normalize($event['event_id'] ?? null) ?? (0 === $index ? $headerId : null) ?? EventId::generate();
+            $eventId = EventId::normalize($event['event_id'] ?? null) ?? self::fallbackId($headerId, $index);
             $pending[] = ['id' => $eventId, 'payload' => $item->payload];
         }
 
@@ -104,6 +104,15 @@ final readonly class Ingestor
         }
 
         return $headerId ?? $pending[0]['id'] ?? '';
+    }
+
+    private static function fallbackId(?string $headerId, int $index): string
+    {
+        if (null === $headerId) {
+            return EventId::generate();
+        }
+
+        return 0 === $index ? $headerId : EventId::derive($headerId, $index);
     }
 
     private function dispatch(Project $project, string $eventId, string $payload): void
