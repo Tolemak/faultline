@@ -45,7 +45,9 @@ final readonly class EventRecorder
             $this->entityManager->persist(new Event($project, $issue, $event, $receivedAt));
             $this->entityManager->flush();
 
+            $this->issues->incrementEventCount($issue);
             $this->dailyCounts->increment($issue, $receivedAt);
+            $this->entityManager->refresh($issue);
 
             return new RecordedEvent($issue, $change);
         });

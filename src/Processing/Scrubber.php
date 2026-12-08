@@ -22,7 +22,7 @@ final class Scrubber
             platform: $event->platform,
             environment: $event->environment,
             release: $event->release,
-            transaction: $event->transaction,
+            transaction: null === $event->transaction ? null : $this->scrubString($event->transaction),
             message: null === $event->message ? null : $this->scrubString($event->message),
             messageTemplate: null === $event->messageTemplate ? null : $this->scrubString($event->messageTemplate),
             exceptions: $this->scrubExceptions($event->exceptions),

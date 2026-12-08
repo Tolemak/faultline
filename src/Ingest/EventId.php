@@ -21,4 +21,9 @@ final class EventId
     {
         return bin2hex(random_bytes(16));
     }
+
+    public static function derive(string $parentId, int $index): string
+    {
+        return substr(hash('sha256', $parentId.':'.$index), 0, 32);
+    }
 }
