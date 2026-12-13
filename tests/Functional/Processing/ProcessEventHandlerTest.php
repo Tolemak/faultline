@@ -113,6 +113,24 @@ final class ProcessEventHandlerTest extends KernelTestCase
         self::assertSame(1, $this->issues()[0]->getEventCount());
     }
 
+    public function testIncrementsTheStoredEventCountWhenTheManagedIssueIsStale(): void
+    {
+        $this->process('a0000000000000000000000000000001', $this->exceptionPayload());
+        $issue = $this->issues()[0];
+        $this->entityManager->getConnection()->executeStatement(
+            'UPDATE issue SET event_count = 2 WHERE id = :issue',
+            ['issue' => $issue->getId()],
+        );
+        self::assertSame(1, $issue->getEventCount());
+
+        $this->process('a0000000000000000000000000000002', $this->exceptionPayload() + ['level' => 'fatal']);
+
+        self::assertSame(3, $issue->getEventCount());
+        $this->entityManager->refresh($issue);
+        self::assertSame(3, $issue->getEventCount());
+        self::assertSame(Level::Fatal, $issue->getLevel());
+    }
+
     public function testReopensResolvedIssuesAsRegressions(): void
     {
         $this->process('a0000000000000000000000000000001', $this->exceptionPayload());

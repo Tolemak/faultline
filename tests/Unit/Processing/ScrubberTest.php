@@ -47,6 +47,15 @@ final class ScrubberTest extends TestCase
         self::assertSame('to GB00WEST12345698765432', $scrubber->scrubString('to GB00WEST12345698765432'));
     }
 
+    public function testScrubsTransactionAndPreservesNull(): void
+    {
+        $scrubber = new Scrubber();
+        $event = EventFactory::normalized(['transaction' => '/payments/4111111111111111/DE89370400440532013000']);
+
+        self::assertSame('/payments/[card]/[iban]', $scrubber->scrubEvent($event)->transaction);
+        self::assertNull($scrubber->scrubEvent(EventFactory::normalized([]))->transaction);
+    }
+
     public function testFiltersQueryStringsAndUrls(): void
     {
         $scrubber = new Scrubber();

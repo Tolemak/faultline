@@ -17,7 +17,7 @@ final class IssueTest extends TestCase
         $issue = $this->issue();
 
         self::assertFalse($issue->recordEvent('New title', 'culprit', Level::Fatal, 'v2', new \DateTimeImmutable('2026-09-02')));
-        self::assertSame(1, $issue->getEventCount());
+        self::assertSame(0, $issue->getEventCount());
         self::assertSame('New title', $issue->getTitle());
         self::assertSame('culprit', $issue->getCulprit());
         self::assertSame(Level::Fatal, $issue->getLevel());

@@ -8,6 +8,7 @@ use App\Entity\Issue;
 use App\Entity\Project;
 use App\Enum\IssueStatus;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
+use Doctrine\DBAL\ParameterType;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\Persistence\ManagerRegistry;
 
@@ -24,6 +25,15 @@ class IssueRepository extends ServiceEntityRepository
     public function findOneByFingerprint(Project $project, string $fingerprint): ?Issue
     {
         return $this->findOneBy(['project' => $project, 'fingerprint' => $fingerprint]);
+    }
+
+    public function incrementEventCount(Issue $issue): void
+    {
+        $this->getEntityManager()->getConnection()->executeStatement(
+            'UPDATE issue SET event_count = event_count + 1 WHERE id = :issue',
+            ['issue' => $issue->getId()],
+            ['issue' => ParameterType::INTEGER],
+        );
     }
 
     public function markNotified(Issue $issue, \DateTimeImmutable $at): void
