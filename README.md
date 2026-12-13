@@ -6,7 +6,14 @@
 
 Self-hosted error tracker for my own apps. It speaks the Sentry protocol, so apps keep the official Sentry SDKs and only point the DSN here. Symfony 8, PostgreSQL, Messenger.
 
-Live demo (read-only, one-click login): [faultline-demo.tolemak.pl](https://faultline-demo.tolemak.pl/demo)
+Live demo (read-only, one-click login): [faultline-demo.tolemak.pl](https://faultline-demo.tolemak.pl/demo). It runs on the same small VPS as production, within the memory limits from [Demo instance](#demo-instance).
+
+## Docs
+
+| File | What |
+| --- | --- |
+| [docs/sentry-protocol.md](docs/sentry-protocol.md) | Which parts of the Sentry protocol work: endpoints, auth, compression, CORS, limits, stored data, scrubbing |
+| [docs/plan.md](docs/plan.md) | The original plan: stack, protocol scope, domain, grouping, security, phases |
 
 ## Development
 
