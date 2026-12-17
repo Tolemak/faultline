@@ -35,11 +35,18 @@ final class MaintenanceCommandsTest extends KernelTestCase
         self::seedEvent($container, $short, ['message' => 'Mixed'], new \DateTimeImmutable('-1 day'));
         self::seedEvent($container, $long, ['message' => 'Kept'], new \DateTimeImmutable('-10 days'));
 
+        $connection = $container->get(EntityManagerInterface::class)->getConnection();
+        foreach ([['failed', '-31 days'], ['failed', '-1 day'], ['default', '-31 days']] as [$queue, $age]) {
+            $at = (new \DateTimeImmutable($age, new \DateTimeZone('UTC')))->format('Y-m-d H:i:s');
+            $connection->insert('messenger_messages', ['body' => '', 'headers' => '', 'queue_name' => $queue, 'created_at' => $at, 'available_at' => $at]);
+        }
+
         $tester = new CommandTester((new Application(self::$kernel ?? throw new \LogicException()))->find('faultline:purge'));
         $tester->execute([]);
 
         $tester->assertCommandIsSuccessful();
-        self::assertStringContainsString('Deleted 2 events and 1 issues.', $tester->getDisplay());
+        self::assertStringContainsString('Deleted 2 events, 1 issues and 1 failed messages.', $tester->getDisplay());
+        self::assertSame(['default', 'failed'], $connection->fetchFirstColumn('SELECT queue_name FROM messenger_messages ORDER BY queue_name'));
 
         $entityManager = $container->get(EntityManagerInterface::class);
         $entityManager->clear();

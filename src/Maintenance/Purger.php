@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Maintenance;
 
+use App\Entity\Project;
 use App\Repository\ProjectRepository;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
@@ -39,6 +40,12 @@ final readonly class Purger
             'DELETE FROM issue i WHERE NOT EXISTS (SELECT 1 FROM event e WHERE e.issue_id = i.id)',
         );
 
-        return new PurgeResult($events, $issues);
+        $cutoff = $this->clock->now()->setTimezone(new \DateTimeZone('UTC'))->modify(\sprintf('-%d days', Project::DEFAULT_RETENTION_DAYS));
+        $failed = (int) $this->connection->executeStatement(
+            "DELETE FROM messenger_messages WHERE queue_name = 'failed' AND created_at < :cutoff",
+            ['cutoff' => $cutoff->format('Y-m-d H:i:s')],
+        );
+
+        return new PurgeResult($events, $issues, $failed);
     }
 }

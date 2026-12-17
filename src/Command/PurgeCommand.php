@@ -11,7 +11,7 @@ use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
 
-#[AsCommand(name: 'faultline:purge', description: 'Delete events past each project retention and issues left without events')]
+#[AsCommand(name: 'faultline:purge', description: 'Delete events past each project retention, issues left without events and old failed messages')]
 final class PurgeCommand extends Command
 {
     public function __construct(private readonly Purger $purger)
@@ -23,7 +23,7 @@ final class PurgeCommand extends Command
     {
         $result = $this->purger->purge();
 
-        (new SymfonyStyle($input, $output))->success(\sprintf('Deleted %d events and %d issues.', $result->events, $result->issues));
+        (new SymfonyStyle($input, $output))->success(\sprintf('Deleted %d events, %d issues and %d failed messages.', $result->events, $result->issues, $result->failedMessages));
 
         return Command::SUCCESS;
     }
