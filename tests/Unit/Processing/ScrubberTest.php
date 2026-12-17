@@ -66,6 +66,7 @@ final class ScrubberTest extends TestCase
         self::assertSame('https://shop.example.com/a?q=1', $scrubber->scrubUrl('https://shop.example.com/a?q=1'));
         self::assertSame('https://shop.example.com/a', $scrubber->scrubUrl('https://shop.example.com/a'));
         self::assertSame('https://shop.example.com/a#access_token=[filtered]&state=1', $scrubber->scrubUrl('https://shop.example.com/a#access_token=abc&state=1'));
+        self::assertSame('https://shop.example.com/#access_token=[filtered]&redirect=/pay?step=1', $scrubber->scrubUrl('https://shop.example.com/#access_token=abc&redirect=/pay?step=1'));
         self::assertSame('https://shop.example.com/a?q=1#/pay?token=[filtered]', $scrubber->scrubUrl('https://shop.example.com/a?q=1#/pay?token=abc'));
         self::assertSame('https://shop.example.com/#/session/[card]', $scrubber->scrubUrl('https://shop.example.com/#/session/4111111111111111'));
     }

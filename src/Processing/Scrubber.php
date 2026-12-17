@@ -100,8 +100,8 @@ final class Scrubber
     private function scrubFragment(string $fragment): string
     {
         return match (true) {
+            str_contains(explode('?', $fragment, 2)[0], '=') => $this->scrubQueryString($fragment),
             str_contains($fragment, '?') => $this->scrubUrl($fragment),
-            str_contains($fragment, '=') => $this->scrubQueryString($fragment),
             default => $this->scrubString($fragment),
         };
     }
