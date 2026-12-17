@@ -90,11 +90,11 @@ final class Scrubber
 
     public function scrubUrl(string $url): string
     {
-        [$address, $fragment] = explode('#', $url, 2) + [1 => null];
-        [$path, $query] = explode('?', $address, 2) + [1 => null];
-        $scrubbed = $this->scrubString($path).(null === $query ? '' : '?'.$this->scrubQueryString($query));
+        $parts = explode('#', $url, 2);
+        $address = explode('?', $parts[0], 2);
+        $scrubbed = $this->scrubString($address[0]).(isset($address[1]) ? '?'.$this->scrubQueryString($address[1]) : '');
 
-        return null === $fragment ? $scrubbed : $scrubbed.'#'.$this->scrubFragment($fragment);
+        return isset($parts[1]) ? $scrubbed.'#'.$this->scrubFragment($parts[1]) : $scrubbed;
     }
 
     private function scrubFragment(string $fragment): string
