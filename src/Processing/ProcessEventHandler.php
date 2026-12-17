@@ -31,6 +31,8 @@ final readonly class ProcessEventHandler
     {
         $project = $this->projects->find($message->projectId);
         if (null === $project) {
+            $this->logger->error('Dropped event {event_id}: project {project_id} does not exist', ['event_id' => $message->eventId, 'project_id' => $message->projectId]);
+
             return;
         }
 
