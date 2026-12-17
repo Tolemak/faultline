@@ -12,6 +12,7 @@ framework:
 
         routing:
             App\Message\ProcessEvent: async
+            App\Message\RetryNotification: async
 
 when@test:
     framework:

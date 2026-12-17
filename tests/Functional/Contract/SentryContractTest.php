@@ -133,7 +133,7 @@ final class SentryContractTest extends WebTestCase
         $request = $event->getRequest() ?? [];
         self::assertSame('token=[filtered]&page=2', $request['query_string'] ?? null);
         self::assertSame(['iban' => '[iban]', 'note' => 'ok'], $request['data'] ?? null);
-        self::assertSame(['Content-Type' => 'application/json', 'X-Forwarded-For' => '203.0.113.9'], $request['headers'] ?? null);
+        self::assertSame(['Content-Type' => 'application/json'], $request['headers'] ?? null);
         $vars = $event->getException()[1]['frames'][1]['vars'] ?? [];
         self::assertSame(Scrubber::FILTERED, \is_array($vars) ? ($vars['password'] ?? null) : null);
         self::assertSame(Scrubber::FILTERED, \is_array($vars) ? ($vars['api_key'] ?? null) : null);

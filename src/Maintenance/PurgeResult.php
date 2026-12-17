@@ -9,6 +9,7 @@ final readonly class PurgeResult
     public function __construct(
         public int $events,
         public int $issues,
+        public int $failedMessages,
     ) {
     }
 }

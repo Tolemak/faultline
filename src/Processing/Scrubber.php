@@ -9,7 +9,7 @@ final class Scrubber
     public const string FILTERED = '[filtered]';
 
     private const string SENSITIVE_KEY = '/password|passwd|secret|token|api[-_]?key|(?<![a-zA-Z\d])auth(?![a-zA-Z\d])|authori[sz]ation|basic[-_]?auth|bearer|cookie|session|csrf|dsn|private/i';
-    private const array DROPPED_HEADERS = ['authorization', 'cookie', 'set-cookie', 'proxy-authorization'];
+    private const array DROPPED_HEADERS = ['authorization', 'cookie', 'set-cookie', 'proxy-authorization', 'x-forwarded-for', 'x-real-ip', 'forwarded', 'cf-connecting-ip', 'true-client-ip'];
     private const string CARD_CANDIDATE = '/(?<![\d])(?:\d[ -]?){12,18}\d(?![\d])/';
     private const string IBAN_CANDIDATE = '/\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]){11,30}\b/';
 
@@ -90,16 +90,20 @@ final class Scrubber
 
     public function scrubUrl(string $url): string
     {
-        $queryStart = strpos($url, '?');
-        if (false === $queryStart) {
-            return $this->scrubString($url);
-        }
+        $parts = explode('#', $url, 2);
+        $address = explode('?', $parts[0], 2);
+        $scrubbed = $this->scrubString($address[0]).(isset($address[1]) ? '?'.$this->scrubQueryString($address[1]) : '');
 
-        $fragmentStart = strpos($url, '#', $queryStart);
-        $query = false === $fragmentStart ? substr($url, $queryStart + 1) : substr($url, $queryStart + 1, $fragmentStart - $queryStart - 1);
-        $fragment = false === $fragmentStart ? '' : substr($url, $fragmentStart);
+        return isset($parts[1]) ? $scrubbed.'#'.$this->scrubFragment($parts[1]) : $scrubbed;
+    }
 
-        return $this->scrubString(substr($url, 0, $queryStart)).'?'.$this->scrubQueryString($query).$fragment;
+    private function scrubFragment(string $fragment): string
+    {
+        return match (true) {
+            str_contains(explode('?', $fragment, 2)[0], '=') => $this->scrubQueryString($fragment),
+            str_contains($fragment, '?') => $this->scrubUrl($fragment),
+            default => $this->scrubString($fragment),
+        };
     }
 
     /**
@@ -147,6 +151,10 @@ final class Scrubber
             }
         }
         unset($request['headers'], $request['cookies']);
+
+        if (\is_array($request['env'] ?? null)) {
+            unset($request['env']['REMOTE_ADDR']);
+        }
 
         $query = $request['query_string'] ?? null;
         unset($request['query_string']);
