@@ -65,6 +65,9 @@ final class ScrubberTest extends TestCase
         self::assertSame('https://shop.example.com/a?session=[filtered]&q=1#top', $scrubber->scrubUrl('https://shop.example.com/a?session=s1&q=1#top'));
         self::assertSame('https://shop.example.com/a?q=1', $scrubber->scrubUrl('https://shop.example.com/a?q=1'));
         self::assertSame('https://shop.example.com/a', $scrubber->scrubUrl('https://shop.example.com/a'));
+        self::assertSame('https://shop.example.com/a#access_token=[filtered]&state=1', $scrubber->scrubUrl('https://shop.example.com/a#access_token=abc&state=1'));
+        self::assertSame('https://shop.example.com/a?q=1#/pay?token=[filtered]', $scrubber->scrubUrl('https://shop.example.com/a?q=1#/pay?token=abc'));
+        self::assertSame('https://shop.example.com/#/session/[card]', $scrubber->scrubUrl('https://shop.example.com/#/session/4111111111111111'));
     }
 
     public function testScrubsAWholeEvent(): void
@@ -82,7 +85,8 @@ final class ScrubberTest extends TestCase
             'request' => [
                 'url' => 'https://shop.example.com/pay?token=abc&step=2',
                 'query_string' => 'token=abc&step=2',
-                'headers' => ['Authorization' => 'Bearer abc', 'Cookie' => 'sid=1', 'X-Api-Key' => 'k', 'Accept' => 'json'],
+                'headers' => ['Authorization' => 'Bearer abc', 'Cookie' => 'sid=1', 'X-Api-Key' => 'k', 'X-Forwarded-For' => '192.0.2.4', 'Accept' => 'json'],
+                'env' => ['REMOTE_ADDR' => '192.0.2.4', 'SERVER_NAME' => 'shop'],
                 'data' => ['card' => '4111111111111111', 'csrf_token' => 't'],
             ],
             'user' => ['id' => '1', 'email' => 'someone@example.com', 'session' => 's'],
@@ -103,6 +107,7 @@ final class ScrubberTest extends TestCase
         self::assertSame(['X-Api-Key' => Scrubber::FILTERED, 'Accept' => 'json'], $request['headers']);
         self::assertSame('https://shop.example.com/pay?token=[filtered]&step=2', $request['url']);
         self::assertSame('token=[filtered]&step=2', $request['query_string']);
+        self::assertSame(['SERVER_NAME' => 'shop'], $request['env']);
         self::assertSame(['id' => '1', 'email' => 'someone@example.com', 'session' => Scrubber::FILTERED], $scrubbed->user);
         self::assertSame(['private' => Scrubber::FILTERED, 'note' => 'ok'], $scrubbed->extra);
     }
