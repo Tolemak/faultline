@@ -21,7 +21,7 @@ final readonly class IngestFailureLimiter
         $limit = $this->ingestFailureLimiter->create($this->key($request))->consume(0);
 
         if (0 === $limit->getRemainingTokens()) {
-            throw IngestException::rateLimited(max(1, $limit->getRetryAfter()->getTimestamp() - time()));
+            throw IngestException::retryAfter($limit);
         }
     }
 
@@ -30,7 +30,7 @@ final readonly class IngestFailureLimiter
         $limit = $this->ingestFailureLimiter->create($this->key($request))->consume();
 
         if (!$limit->isAccepted()) {
-            throw IngestException::rateLimited(max(1, $limit->getRetryAfter()->getTimestamp() - time()));
+            throw IngestException::retryAfter($limit);
         }
     }
 

@@ -8,6 +8,7 @@ use App\Ingest\CorsPolicy;
 use App\Ingest\IngestException;
 use App\Ingest\IngestFailureLimiter;
 use App\Ingest\Ingestor;
+use App\Ingest\IngestPreflightLimiter;
 use App\Repository\ProjectRepository;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -23,6 +24,7 @@ final readonly class IngestController
         private CorsPolicy $cors,
         private Ingestor $ingestor,
         private IngestFailureLimiter $failures,
+        private IngestPreflightLimiter $preflights,
     ) {
     }
 
@@ -60,6 +62,12 @@ final readonly class IngestController
     #[Route('/api/{projectId}/{endpoint}/', name: 'api_ingest_preflight', requirements: self::REQUIREMENTS, methods: ['OPTIONS'])]
     public function preflight(Request $request, int $projectId): Response
     {
+        try {
+            $this->preflights->consume($request);
+        } catch (IngestException $e) {
+            return $this->error($e);
+        }
+
         $project = $this->projects->find($projectId);
         if (null === $project) {
             return self::unknownProject();

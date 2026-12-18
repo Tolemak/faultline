@@ -203,6 +203,45 @@ final class IngestControllerTest extends WebTestCase
         self::assertResponseStatusCodeSame(403);
     }
 
+    public function testRateLimitsPreflightWithoutSpendingTheIngestBudget(): void
+    {
+        $this->client->disableReboot();
+        self::getContainer()->get('cache.global_clearer')->clearPool('cache.ingest_preflight_limiter');
+        $id = self::projectId($this->project);
+        $allowed = [
+            'REMOTE_ADDR' => '10.0.0.8',
+            'HTTP_X_FORWARDED_FOR' => '192.0.2.40',
+            'HTTP_ORIGIN' => 'https://shop.example.com',
+            'HTTP_ACCESS_CONTROL_REQUEST_METHOD' => 'POST',
+        ];
+
+        for ($i = 0; $i < 5; ++$i) {
+            $this->client->request('OPTIONS', "/api/{$id}/envelope/", server: $allowed);
+            self::assertResponseStatusCodeSame(204);
+            self::assertResponseHeaderSame('Access-Control-Allow-Origin', 'https://shop.example.com');
+            self::assertResponseHeaderSame('Access-Control-Allow-Methods', 'POST, OPTIONS');
+        }
+
+        $this->client->request('OPTIONS', "/api/{$id}/store/", server: $allowed);
+        self::assertResponseStatusCodeSame(429);
+        $retryAfter = (string) $this->client->getResponse()->headers->get('Retry-After');
+        self::assertMatchesRegularExpression('/^[1-9][0-9]*$/', $retryAfter);
+        self::assertResponseHeaderSame('X-Sentry-Rate-Limits', $retryAfter.'::organization');
+
+        $this->client->request('OPTIONS', "/api/{$id}/envelope/", server: [
+            'REMOTE_ADDR' => '10.0.0.8',
+            'HTTP_X_FORWARDED_FOR' => '192.0.2.41',
+            'HTTP_ORIGIN' => 'https://shop.example.com',
+            'HTTP_ACCESS_CONTROL_REQUEST_METHOD' => 'POST',
+        ]);
+        self::assertResponseStatusCodeSame(204);
+        self::assertResponseHeaderSame('Access-Control-Allow-Origin', 'https://shop.example.com');
+
+        $this->post('envelope', $this->envelope([], [['event', ['message' => 'still allowed']]]), $allowed + ['HTTP_X_SENTRY_AUTH' => $this->auth()]);
+        self::assertResponseIsSuccessful();
+        self::assertCount(1, $this->queued());
+    }
+
     public function testRateLimitsPerProject(): void
     {
         $this->client->disableReboot();

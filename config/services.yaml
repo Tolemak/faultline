@@ -4,6 +4,7 @@ parameters:
     env(MESSENGER_TRANSPORT_DSN): 'doctrine://default?auto_setup=0'
     env(INGEST_RATE_LIMIT): '300'
     env(INGEST_FAILURE_RATE_LIMIT): '30'
+    env(INGEST_PREFLIGHT_RATE_LIMIT): '120'
     env(ANONYMOUS_RATE_LIMIT): '120'
     env(TRUSTED_PROXIES): ''
     env(TELEGRAM_BOT_TOKEN): ''

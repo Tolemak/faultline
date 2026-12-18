@@ -46,7 +46,11 @@ services:
     cpus: 0.5
     pids_limit: 32
     healthcheck:
-      disable: true
+      test: ["CMD", "php", "bin/console", "faultline:worker:health", "--no-interaction"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
 
   db:
     image: postgres:18-alpine
