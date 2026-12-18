@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Ingest;
 
+use Symfony\Component\RateLimiter\RateLimit;
+
 final class IngestException extends \RuntimeException
 {
     /**
@@ -37,6 +39,11 @@ final class IngestException extends \RuntimeException
     public static function unsupportedEncoding(string $encoding): self
     {
         return new self(\sprintf('Unsupported content encoding "%s".', $encoding), 415);
+    }
+
+    public static function retryAfter(RateLimit $limit): self
+    {
+        return self::rateLimited(max(1, $limit->getRetryAfter()->getTimestamp() - time()));
     }
 
     public static function rateLimited(int $retryAfter): self

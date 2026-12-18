@@ -21,7 +21,7 @@ final readonly class IngestPreflightLimiter
         $limit = $this->ingestPreflightLimiter->create('ip-'.($request->getClientIp() ?? 'unknown'))->consume();
 
         if (!$limit->isAccepted()) {
-            throw IngestException::rateLimited(max(1, $limit->getRetryAfter()->getTimestamp() - time()));
+            throw IngestException::retryAfter($limit);
         }
     }
 }
