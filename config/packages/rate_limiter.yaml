@@ -15,6 +15,11 @@ framework:
             limit: '%env(int:INGEST_FAILURE_RATE_LIMIT)%'
             interval: '1 minute'
             cache_pool: cache.ingest_failure_limiter
+        ingest_preflight:
+            policy: sliding_window
+            limit: '%env(int:INGEST_PREFLIGHT_RATE_LIMIT)%'
+            interval: '1 minute'
+            cache_pool: cache.ingest_preflight_limiter
         anonymous:
             policy: sliding_window
             limit: '%env(int:ANONYMOUS_RATE_LIMIT)%'
@@ -28,6 +33,8 @@ framework:
             cache.ingest_limiter:
                 adapter: cache.app
             cache.ingest_failure_limiter:
+                adapter: cache.app
+            cache.ingest_preflight_limiter:
                 adapter: cache.app
             cache.anonymous_limiter:
                 adapter: cache.app
