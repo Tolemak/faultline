@@ -38,22 +38,29 @@ final class WorkerHeartbeatTest extends TestCase
         $tester = new CommandTester(new WorkerHealthCommand(new WorkerHeartbeat($this->path, $clock)));
         $worker = new Worker(['async' => new InMemoryTransport()], $this->createStub(MessageBusInterface::class));
 
-        self::assertSame(Command::FAILURE, $tester->execute([]));
+        $tester->execute([]);
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
         self::assertStringContainsString('missing or stale', $tester->getDisplay());
 
         $heartbeat(new WorkerRunningEvent($worker, true));
 
-        self::assertSame(Command::SUCCESS, $tester->execute([]));
+        $tester->execute([]);
+
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode());
         self::assertStringContainsString('fresh', $tester->getDisplay());
 
         $clock->sleep(90);
-        self::assertSame(Command::SUCCESS, $tester->execute([]));
+        $tester->execute([]);
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode());
 
         $clock->sleep(1);
-        self::assertSame(Command::FAILURE, $tester->execute([]));
+        $tester->execute([]);
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
         self::assertStringContainsString('missing or stale', $tester->getDisplay());
 
         $heartbeat(new WorkerRunningEvent($worker, false));
-        self::assertSame(Command::SUCCESS, $tester->execute([]));
+        $tester->execute([]);
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode());
     }
 }
