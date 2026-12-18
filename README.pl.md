@@ -32,14 +32,17 @@ Aplikacja działa pod `http://127.0.0.1:8000` (port zmienia `APP_PORT`).
 
 ## Produkcja
 
-Na serwerze uzupełnij wszystkie wartości w `container/.env` (czyta go Compose, nie trafia do obrazu) i uruchom skrypt wdrożenia (build, migracje, `web` + `worker` + `db`):
+Na serwerze skopiuj jednorazowo `.env.example` do `container/.env`. Ustaw losowy `APP_SECRET`, publiczny adres HTTPS w `DEFAULT_URI`, `FAULTLINE_PORT`, `POSTGRES_DB`, `POSTGRES_USER` i `POSTGRES_PASSWORD`. Compose tworzy `DATABASE_URL` z ustawień bazy. Użyj danych logowania bez znaków wymagających kodowania w URL. Oba kontenery aplikacji pobierają zmienne z tego pliku przy uruchomieniu. `.dockerignore` wyklucza go z obrazu.
 
-```sh
-cp .env.example container/.env
-container/deploy.sh
-```
+Przed `127.0.0.1:$FAULTLINE_PORT` postaw reverse proxy z TLS. W `TRUSTED_PROXIES` wpisz adres IP proxy widziany przez Apache (często adres bramy mostka Dockera) albo listę adresów IP lub zakresów CIDR proxy rozdzielonych przecinkami. Pusta wartość oznacza brak zaufanych proxy. Skonfiguruj proxy tak, by nadpisywało `X-Forwarded-For` i `X-Forwarded-Proto` adresem IP klienta i schematem połączenia oraz zachowywało publiczny nagłówek `Host`. W przeciwnym razie klienci mogą podszywać się pod inny adres IP lub współdzielić jeden limit zapytań.
 
-`web` nasłuchuje na `127.0.0.1:$FAULTLINE_PORT`, przed nim reverse proxy z TLS. Migracje uruchamia `deploy.sh`, nie start kontenera. Po zielonych testach na `main` CI publikuje też gotowy obraz `ghcr.io/tolemak/faultline:<sha commita>` (i `:latest`): pełny build plus Apache bez roota na porcie 8080 (`container/Dockerfile.runtime`), z podpisanym poświadczeniem pochodzenia builda. Serwer może go pobrać i sprawdzić przez `gh attestation verify` zamiast budować; CI nigdy nie łączy się z serwerem.
+W katalogu głównym repozytorium uruchom `container/deploy.sh`. Skrypt wykonuje `git pull --ff-only`, buduje `web` z `container/Dockerfile`, uruchamia `db`, wykonuje migracje w jednorazowym kontenerze `web`, uruchamia cały zestaw usług z opcją `--remove-orphans` i usuwa nieużywane obrazy Dockera bez tagów.
+
+- `web` przekierowuje lokalny port hosta na port 80 Apache. Kontrola stanu wysyła `GET /health`.
+- `worker` korzysta z tego samego obrazu i działa jako `www-data`. Uruchamia `messenger:consume async` z limitem czasu 3600 sekund i domyślnym limitem pamięci 48 MiB. Po zakończeniu procesu Docker uruchamia go ponownie. Co 30 sekund `php bin/console faultline:worker:health` sprawdza, czy worker zgłosił się w ciągu ostatnich 90 sekund. Sam status `unhealthy` nie powoduje restartu kontenera.
+- `db` uruchamia PostgreSQL 18 z wolumenem `db_data` i kontrolą stanu przez `pg_isready`. Limity zasobów znajdziesz w `container/compose.yaml`.
+
+Po przejściu testów na `main` CI publikuje `ghcr.io/tolemak/faultline:<sha commita>` i `:latest` z podpisanym poświadczeniem pochodzenia obrazu. Ten osobny obraz powstaje z `container/Dockerfile.runtime` i uruchamia Apache bez uprawnień roota na porcie 8080. CI nigdy nie łączy się z serwerem.
 
 Codzienny cron na hoście:
 
@@ -56,6 +59,7 @@ docker compose -f container/compose.yaml exec -T worker php bin/console faultlin
 | `faultline:project:rotate-key <slug>` | Wymienia klucz i wypisuje nowy DSN |
 | `faultline:issues:list [--project=<slug>] [--since=24h] [--new] [--status=…] [--limit=50] [--format=table\|json]` | Wypisuje problemy (tylko metadane, nigdy treść zdarzeń) do przeglądu z konsoli; `--since` przyjmuje datę ISO albo wiek (`90m`, `24h`, `7d`, `2w`), `--new` stosuje go do pierwszego wystąpienia |
 | `faultline:purge` | Usuwa zdarzenia po retencji i puste problemy |
+| `faultline:worker:health` | Kończy się błędem, gdy worker Messengera nie zgłosił się przez 90 sekund |
 | `faultline:demo:seed --force` | Czyści bazę i wgrywa syntetyczne dane demo (tylko z `FAULTLINE_DEMO=1` i bez użytkowników innych niż `demo`) |
 
 ## Integracje

@@ -32,14 +32,17 @@ The app listens on `http://127.0.0.1:8000` (`APP_PORT` changes it).
 
 ## Production
 
-On the server fill in every value of `container/.env` (it is read by Compose, never baked into the image), then run the deploy script (build, migrations, `web` + `worker` + `db`):
+On the server, copy `.env.example` to `container/.env` once. Set a random `APP_SECRET`, the public HTTPS URL in `DEFAULT_URI`, `FAULTLINE_PORT`, `POSTGRES_DB`, `POSTGRES_USER` and `POSTGRES_PASSWORD`. Compose builds `DATABASE_URL` from the database settings. Use URL-safe credentials. Both application containers read this file at runtime. `.dockerignore` excludes it from the image.
 
-```sh
-cp .env.example container/.env
-container/deploy.sh
-```
+Put a TLS reverse proxy in front of `127.0.0.1:$FAULTLINE_PORT`. Set `TRUSTED_PROXIES` to the proxy IP as seen by Apache (often the Docker bridge gateway), or a comma-separated list of proxy IPs or CIDRs. Leave it empty to trust no proxy. Configure the proxy to overwrite `X-Forwarded-For` and `X-Forwarded-Proto` with the client IP and scheme and preserve the public `Host`. Otherwise clients may spoof their IP or share a single rate limit.
 
-`web` binds to `127.0.0.1:$FAULTLINE_PORT`; put a reverse proxy with TLS in front of it. Migrations run in `deploy.sh`, not on container start. After the checks pass on `main`, CI also publishes a ready-to-run image `ghcr.io/tolemak/faultline:<commit sha>` (and `:latest`): the full build plus a non-root Apache on port 8080 (`container/Dockerfile.runtime`), with a signed build provenance attestation. A server can pull it and check it with `gh attestation verify` instead of building; CI never connects to the server.
+Run `container/deploy.sh` from the repository root. It runs `git pull --ff-only`, builds `web` from `container/Dockerfile`, starts `db`, runs migrations in a one-off `web` container, brings up the stack with `--remove-orphans` and prunes dangling Docker images.
+
+- `web` maps the loopback port to Apache on port 80. Its health check requests `GET /health`.
+- `worker` uses the same image as `www-data`. It runs `messenger:consume async` with a 3600-second time limit and a memory limit of 48 MiB by default. Docker restarts it on exit. Every 30 seconds, `php bin/console faultline:worker:health` checks for a heartbeat no more than 90 seconds old. An unhealthy status alone does not restart the container.
+- `db` runs PostgreSQL 18 with the `db_data` volume and a `pg_isready` health check. See `container/compose.yaml` for resource limits.
+
+After checks pass on `main`, CI publishes `ghcr.io/tolemak/faultline:<commit sha>` and `:latest` with signed build provenance. This separate image uses `container/Dockerfile.runtime` and runs Apache as a non-root user on port 8080. CI never connects to the server.
 
 Daily cron on the host:
 
@@ -56,6 +59,7 @@ docker compose -f container/compose.yaml exec -T worker php bin/console faultlin
 | `faultline:project:rotate-key <slug>` | Replace the key and print the new DSN |
 | `faultline:issues:list [--project=<slug>] [--since=24h] [--new] [--status=…] [--limit=50] [--format=table\|json]` | List issues (metadata only, never event payloads) for a review from the shell; `--since` takes an ISO date or an age (`90m`, `24h`, `7d`, `2w`), `--new` applies it to first seen |
 | `faultline:purge` | Delete events past retention and empty issues |
+| `faultline:worker:health` | Exit with failure when the Messenger worker has not pinged within 90 seconds |
 | `faultline:demo:seed --force` | Wipe the database and load synthetic demo data (only with `FAULTLINE_DEMO=1` and no users other than `demo`) |
 
 ## Integrations
