@@ -13,6 +13,7 @@ Demo na żywo (tylko do odczytu, logowanie jednym kliknięciem): [faultline-demo
 | Plik | Co |
 | --- | --- |
 | [docs/sentry-protocol.pl.md](docs/sentry-protocol.pl.md) | Które części protokołu Sentry działają: endpointy, uwierzytelnianie, kompresja, CORS, limity, zapisywane dane, czyszczenie |
+| [docs/status-bar.pl.md](docs/status-bar.pl.md) | Wspólny pasek statusu `<tolemak-bar>`: elementy bez frameworka, kolory, CSP, zdarzenia motywu i języka |
 | [docs/plan.md](docs/plan.md) | Pierwotny plan (po angielsku): stack, zakres protokołu, domena, grupowanie, bezpieczeństwo, etapy |
 
 ## Rozwój
@@ -36,7 +37,7 @@ Na serwerze skopiuj jednorazowo `.env.example` do `container/.env`. Ustaw losowy
 
 Przed `127.0.0.1:$FAULTLINE_PORT` postaw reverse proxy z TLS. W `TRUSTED_PROXIES` wpisz adres IP proxy widziany przez Apache (często adres bramy mostka Dockera) albo listę adresów IP lub zakresów CIDR proxy rozdzielonych przecinkami. Pusta wartość oznacza brak zaufanych proxy. Skonfiguruj proxy tak, by nadpisywało `X-Forwarded-For` i `X-Forwarded-Proto` adresem IP klienta i schematem połączenia oraz zachowywało publiczny nagłówek `Host`. W przeciwnym razie klienci mogą podszywać się pod inny adres IP lub współdzielić jeden limit zapytań.
 
-W katalogu głównym repozytorium uruchom `container/deploy.sh`. Skrypt wykonuje `git pull --ff-only`, buduje `web` z `container/Dockerfile`, uruchamia `db`, wykonuje migracje w jednorazowym kontenerze `web`, uruchamia cały zestaw usług z opcją `--remove-orphans` i usuwa nieużywane obrazy Dockera bez tagów.
+W katalogu głównym repozytorium uruchom `container/deploy.sh`: pobiera zmiany, buduje `web`, wykonuje migracje w jednorazowym kontenerze, uruchamia usługi i usuwa nieużywane obrazy.
 
 - `web` przekierowuje lokalny port hosta na port 80 Apache. Kontrola stanu wysyła `GET /health`.
 - `worker` korzysta z tego samego obrazu i działa jako `www-data`. Uruchamia `messenger:consume async` z limitem czasu 3600 sekund i domyślnym limitem pamięci 48 MiB. Po zakończeniu procesu Docker uruchamia go ponownie. Co 30 sekund `php bin/console faultline:worker:health` sprawdza, czy worker zgłosił się w ciągu ostatnich 90 sekund. Sam status `unhealthy` nie powoduje restartu kontenera.
@@ -66,17 +67,6 @@ docker compose -f container/compose.yaml exec -T worker php bin/console faultlin
 
 - Telegram: ustaw `TELEGRAM_BOT_TOKEN` i `TELEGRAM_CHAT_ID`, żeby dostawać nowe problemy i regresje, najwyżej jedną wiadomość na problem na godzinę.
 - Digest: ustaw `DIGEST_TOKEN` (min. 32 znaki) i wołaj `GET /api/digest` z nagłówkiem `Authorization: Bearer <token>`. Pusty lub krótszy token wyłącza endpoint (404); limit wynosi 10 żądań na minutę na IP (429).
-
-## Pasek statusu
-
-`assets/tolemak-bar/tolemak-bar.js` to wspólny pasek statusu wszystkich aplikacji Tolemak: element `<tolemak-bar>` z dziećmi `<tolemak-field>`.
-
-- Zwykłe custom elements bez zależności, więc ten sam plik działa w React, Twig i na stronach statycznych.
-- Kolory pochodzą ze strony hosta przez własne właściwości `--tb-*`.
-- Style to constructed stylesheets zamiast tagów `<style>`, więc pasek działa też przy restrykcyjnym CSP `style-src`.
-- `langList()` jest metodą, nie getterem: React 19 przypisuje atrybuty jako właściwości, gdy element ma właściwość o tej nazwie.
-- Aplikacje z własnym stanem motywu anulują zdarzenie `tolemak-theme` i same stosują motyw; w przeciwnym razie pasek ustawia `data-theme` i zapisuje wybór w `localStorage`. Przy wyłączonym storage wybór trwa do przeładowania.
-- Język wymaga tłumaczeń aplikacji, więc pasek tylko ogłasza wybór.
 
 ## Instancja demo
 
