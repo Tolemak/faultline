@@ -18,7 +18,7 @@ Live demo (read-only, one-click login): [faultline-demo.tolemak.pl](https://faul
 
 ## Development
 
-Configuration comes from environment variables. For local work copy the template, set `APP_ENV=dev`, a random `APP_SECRET` and `DATABASE_URL`:
+Configuration comes from environment variables. For local work copy the template and set `APP_ENV=dev`, a random `APP_SECRET` and `DEFAULT_URI=http://127.0.0.1:8000`. `compose.yaml` sets `DATABASE_URL` for the `app` container, so the value in `.env.local` does not apply there:
 
 ```sh
 cp .env.example .env.local
@@ -29,7 +29,14 @@ docker compose exec app bin/console faultline:user:create admin
 docker compose exec app bin/console messenger:consume async -vv
 ```
 
-The app listens on `http://127.0.0.1:8000` (`APP_PORT` changes it).
+The app listens on `http://127.0.0.1:8000`. To change the port, set `APP_PORT` in the shell or in `.env` next to `compose.yaml`: Docker Compose does not read `.env.local`. Then use the same port in `DEFAULT_URI`.
+
+## First event
+
+1. Create a project: `docker compose exec app bin/console faultline:project:create my-app`. The command prints the DSN `<scheme>://<public key>@<host>[:port]/<project id>`, built from `DEFAULT_URI`.
+2. Put the DSN in the Sentry SDK of your app. An app on the same machine sends to `127.0.0.1` on `APP_PORT` (8000 by default), for example `http://<public key>@127.0.0.1:8000/1`.
+3. Keep `messenger:consume async` running: ingest only queues the event, the worker stores it.
+4. Trigger an error in the app, log in at `http://127.0.0.1:8000/login` and open the project. The issue appears in its list.
 
 ## Production
 
