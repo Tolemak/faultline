@@ -84,7 +84,7 @@ final class EventQueryTest extends KernelTestCase
     }
 
     /**
-     * @param array<string, string> $tags
+     * @param array<array-key, string> $tags
      */
     private function seedTags(string $message, array $tags): void
     {
