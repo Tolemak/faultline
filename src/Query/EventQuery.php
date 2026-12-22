@@ -62,7 +62,13 @@ final readonly class EventQuery
                         SUM(COUNT(*)) OVER (PARTITION BY t.key) AS total,
                         DENSE_RANK() OVER (ORDER BY t.key) AS key_rank,
                         ROW_NUMBER() OVER (PARTITION BY t.key ORDER BY COUNT(*) DESC, t.value) AS value_rank
-                    FROM event e, jsonb_each_text(CASE WHEN jsonb_typeof(e.tags) = 'object' THEN e.tags ELSE '{}'::jsonb END) AS t(key, value)
+                    FROM event e, LATERAL (
+                        SELECT o.key, o.value
+                        FROM jsonb_each_text(CASE WHEN jsonb_typeof(e.tags) = 'object' THEN e.tags ELSE '{}'::jsonb END) AS o(key, value)
+                        UNION ALL
+                        SELECT (l.position - 1)::text, l.value
+                        FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(e.tags) = 'array' THEN e.tags ELSE '[]'::jsonb END) WITH ORDINALITY AS l(value, position)
+                    ) AS t(key, value)
                     WHERE e.issue_id = :issue
                     GROUP BY t.key, t.value
                 ) ranked
