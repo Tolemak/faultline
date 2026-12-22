@@ -56,31 +56,26 @@ final readonly class EventQuery
     {
         $rows = $this->connection->fetchAllAssociative(
             <<<'SQL'
-                SELECT t.key, t.value, COUNT(*) AS hits
-                FROM event e, jsonb_each_text(CASE WHEN jsonb_typeof(e.tags) = 'object' THEN e.tags ELSE '{}'::jsonb END) AS t(key, value)
-                WHERE e.issue_id = :issue
-                GROUP BY t.key, t.value
-                ORDER BY t.key, hits DESC, t.value
+                SELECT ranked.key, ranked.value, ranked.hits, ranked.total
+                FROM (
+                    SELECT t.key, t.value, COUNT(*) AS hits,
+                        SUM(COUNT(*)) OVER (PARTITION BY t.key) AS total,
+                        DENSE_RANK() OVER (ORDER BY t.key) AS key_rank,
+                        ROW_NUMBER() OVER (PARTITION BY t.key ORDER BY COUNT(*) DESC, t.value) AS value_rank
+                    FROM event e, jsonb_each_text(CASE WHEN jsonb_typeof(e.tags) = 'object' THEN e.tags ELSE '{}'::jsonb END) AS t(key, value)
+                    WHERE e.issue_id = :issue
+                    GROUP BY t.key, t.value
+                ) ranked
+                WHERE ranked.key_rank <= :keys AND ranked.value_rank <= :values
+                ORDER BY ranked.key_rank, ranked.value_rank
                 SQL,
-            ['issue' => $issue->getId()],
+            ['issue' => $issue->getId(), 'keys' => self::TAG_KEYS, 'values' => self::TAG_VALUES],
         );
 
-        $totals = [];
-        $grouped = [];
-        foreach ($rows as $row) {
-            $key = (string) $row['key'];
-            $totals[$key] = ($totals[$key] ?? 0) + (int) $row['hits'];
-            if (\count($grouped[$key] ?? []) < self::TAG_VALUES) {
-                $grouped[$key][] = ['value' => (string) $row['value'], 'count' => (int) $row['hits']];
-            }
-        }
-
         $breakdown = [];
-        foreach (\array_slice($grouped, 0, self::TAG_KEYS, true) as $key => $values) {
-            $breakdown[$key] = array_map(
-                static fn (array $value): array => $value + ['share' => $value['count'] / $totals[$key]],
-                $values,
-            );
+        foreach ($rows as $row) {
+            $hits = (int) $row['hits'];
+            $breakdown[(string) $row['key']][] = ['value' => (string) $row['value'], 'count' => $hits, 'share' => $hits / (int) $row['total']];
         }
 
         return $breakdown;

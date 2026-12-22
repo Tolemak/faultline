@@ -130,7 +130,7 @@ final class Scrubber
     {
         $scrubbed = [];
         foreach ($tags as $key => $value) {
-            $scrubbed[$key] = $this->isSensitiveKey($key) ? self::FILTERED : $this->scrubString($value);
+            $scrubbed[$key] = $this->isSensitiveKey((string) $key) ? self::FILTERED : $this->scrubString($value);
         }
 
         return $scrubbed;
