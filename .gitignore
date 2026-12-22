@@ -3,6 +3,7 @@
 !/.env.example
 !/.env.test
 /config/reference.php
+/config/schema.json
 /config/secrets/prod/prod.decrypt.private.php
 /public/bundles/
 /public/assets/
@@ -14,3 +15,7 @@
 /phpunit.xml
 /.phpunit.cache/
 /container/.env
+
+###> phpstan/phpstan ###
+phpstan.neon
+###< phpstan/phpstan ###

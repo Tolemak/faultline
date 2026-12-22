@@ -14,26 +14,26 @@
         "doctrine/doctrine-bundle": "^3.3.3",
         "doctrine/doctrine-migrations-bundle": "^4.0",
         "doctrine/orm": "^3.7.5",
-        "symfony/asset": "8.1.*",
-        "symfony/asset-mapper": "8.1.*",
+        "symfony/asset": "8.2.*",
+        "symfony/asset-mapper": "8.2.*",
         "symfony/clock": "8.2.*",
-        "symfony/console": "8.1.*",
-        "symfony/doctrine-messenger": "8.1.*",
-        "symfony/dotenv": "8.1.*",
+        "symfony/console": "8.2.*",
+        "symfony/doctrine-messenger": "8.2.*",
+        "symfony/dotenv": "8.2.*",
         "symfony/flex": "^2.12",
-        "symfony/framework-bundle": "8.1.*",
-        "symfony/http-client": "8.1.*",
-        "symfony/messenger": "8.1.*",
+        "symfony/framework-bundle": "8.2.*",
+        "symfony/http-client": "8.2.*",
+        "symfony/messenger": "8.2.*",
         "symfony/monolog-bundle": "^4.1",
-        "symfony/rate-limiter": "8.1.*",
+        "symfony/rate-limiter": "8.2.*",
         "symfony/runtime": "8.2.*",
-        "symfony/security-bundle": "8.1.*",
+        "symfony/security-bundle": "8.2.*",
         "symfony/stimulus-bundle": "^3.9",
         "symfony/string": "8.2.*",
-        "symfony/translation": "8.1.*",
-        "symfony/twig-bundle": "8.1.*",
+        "symfony/translation": "8.2.*",
+        "symfony/twig-bundle": "8.2.*",
         "symfony/ux-turbo": "^3.9.1",
-        "symfony/yaml": "8.1.*"
+        "symfony/yaml": "8.2.*"
     },
     "config": {
         "allow-plugins": {
@@ -86,7 +86,7 @@
     "extra": {
         "symfony": {
             "allow-contrib": false,
-            "require": "8.1.*"
+            "require": "8.2.*"
         },
         "runtime": {
             "class": "App\\Runtime\\Runtime"
@@ -104,7 +104,7 @@
         "sentry/sentry": "^4.34",
         "symfony/browser-kit": "8.2.*",
         "symfony/css-selector": "8.2.*",
-        "symfony/filesystem": "8.1.*",
+        "symfony/filesystem": "8.2.*",
         "symfony/process": "8.2.*"
     }
 }

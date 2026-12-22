@@ -4,7 +4,7 @@ Self-hosted error tracker that speaks the Sentry protocol, so apps keep using th
 
 ## Stack
 
-- PHP 8.4, Symfony 8.1, Doctrine ORM + Migrations, PostgreSQL 18
+- PHP 8.4, Symfony 8.2, Doctrine ORM + Migrations, PostgreSQL 18
 - Messenger with the Doctrine transport (no Redis)
 - Twig + Symfony UX Turbo/Stimulus, AssetMapper (no Node build)
 - PHPUnit, PHPStan level 8, PHP-CS-Fixer (`@Symfony`), coverage gate 80%
