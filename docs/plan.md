@@ -74,5 +74,5 @@ Each phase is one branch and ends green: CS, PHPStan, tests, coverage ≥ 80%, `
 1. **Skeleton**: Symfony skeleton + packages from the stack, Docker Compose for dev, CI (no deploy), PHPStan, CS fixer, coverage script, Dependabot (monthly, grouped), `.env.example`.
 2. **Ingest**: entities + migrations, DSN auth, both endpoints, decompression guard, rate limiting, CORS, Messenger pipeline, grouping, scrubbing, contract tests.
 3. **UI**: login, projects, issues, issue detail, actions, settings, snippets, i18n, theme, look, CSP.
-4. **Operations**: console commands, purge, Telegram, digest API, production Docker with limits, deploy step in CI (secrets only), README.
+4. **Operations**: console commands, purge, Telegram, digest API, production Docker with limits, deploy step in CI (secrets only), README. (Changed later: CI only builds and publishes the image; deploy runs on the server and CI never connects to it.)
 5. **Server + integrations** (outside this repo): deploy target on the VPS, vhost, DNS, certificate, then the DSN in CryptoPulse, File Actions, mathema, the tracker and the home dashboard.

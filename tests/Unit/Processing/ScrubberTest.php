@@ -81,7 +81,7 @@ final class ScrubberTest extends TestCase
                 'value' => 'IBAN DE89370400440532013000 rejected',
                 'stacktrace' => ['frames' => [['function' => 'pay', 'vars' => ['password' => 'hunter2', 'amount' => 10]], ['function' => 'main']]],
             ]]],
-            'tags' => ['auth_mode' => 'basic', 'browser' => 'Firefox'],
+            'tags' => ['auth_mode' => 'basic', 'browser' => 'Firefox', '404' => 'numeric key'],
             'contexts' => ['app' => ['secret' => 'x', 'name' => 'shop']],
             'request' => [
                 'url' => 'https://shop.example.com/pay?token=abc&step=2',
@@ -101,7 +101,7 @@ final class ScrubberTest extends TestCase
         self::assertSame('IBAN [iban] rejected', $scrubbed->exceptions[0]['value']);
         self::assertSame(['password' => Scrubber::FILTERED, 'amount' => 10], $scrubbed->exceptions[0]['frames'][0]['vars']);
         self::assertNull($scrubbed->exceptions[0]['frames'][1]['vars']);
-        self::assertSame(['auth_mode' => Scrubber::FILTERED, 'browser' => 'Firefox'], $scrubbed->tags);
+        self::assertSame(['auth_mode' => Scrubber::FILTERED, 'browser' => 'Firefox', 404 => 'numeric key'], $scrubbed->tags);
         self::assertSame(['app' => ['secret' => Scrubber::FILTERED, 'name' => 'shop']], $scrubbed->contexts);
         $request = $scrubbed->request ?? [];
         self::assertSame(['card' => '[card]', 'csrf_token' => Scrubber::FILTERED], $request['data']);

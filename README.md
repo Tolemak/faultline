@@ -15,10 +15,12 @@ Live demo (read-only, one-click login): [faultline-demo.tolemak.pl](https://faul
 | [docs/sentry-protocol.md](docs/sentry-protocol.md) | Which parts of the Sentry protocol work: endpoints, auth, compression, CORS, limits, stored data, scrubbing |
 | [docs/status-bar.md](docs/status-bar.md) | The shared `<tolemak-bar>` status bar: framework-free elements, theming, CSP, theme and language events |
 | [docs/plan.md](docs/plan.md) | The original plan: stack, protocol scope, domain, grouping, security, phases |
+| [docs/first-event.md](docs/first-event.md) | First event step by step |
+| [docs/demo.md](docs/demo.md) | How to run a read-only demo with sample data |
 
 ## Development
 
-Configuration comes from environment variables. For local work copy the template, set `APP_ENV=dev`, a random `APP_SECRET` and `DATABASE_URL`:
+Configuration comes from environment variables. For local work copy the template and set `APP_ENV=dev`, a random `APP_SECRET` and `DEFAULT_URI=http://127.0.0.1:8000`. `compose.yaml` sets `DATABASE_URL` for the `app` container, so the value in `.env.local` does not apply there:
 
 ```sh
 cp .env.example .env.local
@@ -29,7 +31,7 @@ docker compose exec app bin/console faultline:user:create admin
 docker compose exec app bin/console messenger:consume async -vv
 ```
 
-The app listens on `http://127.0.0.1:8000` (`APP_PORT` changes it).
+The app listens on `http://127.0.0.1:8000`. To change the port, set `APP_PORT` in the shell or in `.env` next to `compose.yaml`: Docker Compose does not read `.env.local`. Then use the same port in `DEFAULT_URI`.
 
 ## Production
 
@@ -67,10 +69,6 @@ docker compose -f container/compose.yaml exec -T worker php bin/console faultlin
 
 - Telegram: set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` to get new issues and regressions, at most one message per issue per hour.
 - Digest: set `DIGEST_TOKEN` (32+ characters) and call `GET /api/digest` with `Authorization: Bearer <token>`. Empty or shorter tokens disable the endpoint (404); requests are limited to 10 per minute per IP (429).
-
-## Demo instance
-
-Set `FAULTLINE_DEMO=1` on a separate instance with its own database. Then `/login` offers a one-click demo login, every write is refused, `/api/*` returns 404 and `faultline:demo:seed --force` (run it nightly) loads three synthetic projects with 14 days of events. On one host, give the demo clone its own `container/.env` with `COMPOSE_PROJECT_NAME=faultline-demo`, `FAULTLINE_IMAGE=faultline-demo` and a free `FAULTLINE_PORT`. A small demo fits in `FAULTLINE_WEB_MEM=128m`, `FAULTLINE_PHP_MEMORY=64M`, `FAULTLINE_WORKER_MEM=64m`, `FAULTLINE_WORKER_PHP_MEMORY=48M` and `FAULTLINE_WORKER_MEMORY_LIMIT=32M` (defaults: 160m, 96M, 80m, 64M, 48M). Never point real apps at a demo instance.
 
 ## Tests
 
