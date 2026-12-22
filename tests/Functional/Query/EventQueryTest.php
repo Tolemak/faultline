@@ -69,9 +69,9 @@ final class EventQueryTest extends KernelTestCase
         $this->seedTags('Payment failed', ['1' => 'visa', 'browser' => 'firefox']);
 
         self::assertSame([
-            0 => [['value' => 'card', 'count' => 1, 'share' => 1]],
-            1 => [['value' => 'visa', 'count' => 2, 'share' => 1]],
-            'browser' => [['value' => 'firefox', 'count' => 1, 'share' => 1]],
+            0 => [['value' => 'card', 'count' => 1, 'share' => 1.0]],
+            1 => [['value' => 'visa', 'count' => 2, 'share' => 1.0]],
+            'browser' => [['value' => 'firefox', 'count' => 1, 'share' => 1.0]],
         ], $this->breakdown('Payment failed'));
     }
 

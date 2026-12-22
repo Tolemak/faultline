@@ -81,7 +81,7 @@ final readonly class EventQuery
         $breakdown = [];
         foreach ($rows as $row) {
             $hits = (int) $row['hits'];
-            $breakdown[(string) $row['key']][] = ['value' => (string) $row['value'], 'count' => $hits, 'share' => $hits / (int) $row['total']];
+            $breakdown[(string) $row['key']][] = ['value' => (string) $row['value'], 'count' => $hits, 'share' => (float) ($hits / (int) $row['total'])];
         }
 
         return $breakdown;
