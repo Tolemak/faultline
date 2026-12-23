@@ -2,7 +2,7 @@
 
 # Zgodność z protokołem Sentry
 
-Aplikacje zostają przy oficjalnych SDK Sentry i zmieniają tylko DSN. Sprawdzone z SDK PHP (`sentry/sentry` 4) w testach i na nagranych envelope'ach z SDK Pythona (Django, 2.18) i JavaScriptu (przeglądarka i Node, 8.40).
+Aplikacje zostają przy oficjalnych SDK Sentry i zmieniają tylko DSN. Sprawdzone z SDK PHP (`sentry/sentry` 5) w testach i na nagranych envelope'ach z SDK Pythona (Django, 2.18) i JavaScriptu (przeglądarka i Node, 8.40).
 
 | Część protokołu | Obsługa |
 | --- | --- |
@@ -14,5 +14,22 @@ Aplikacje zostają przy oficjalnych SDK Sentry i zmieniają tylko DSN. Sprawdzon
 | Limity zapytań | Per projekt, przesuwne okno `INGEST_RATE_LIMIT` na minutę (domyślnie 300): każde zapytanie zużywa jeden token, envelope z N zdarzeniami zużywa N; 429 z `Retry-After` i `X-Sentry-Rate-Limits`, więc SDK zwalniają. Envelope z większą liczbą zdarzeń niż cały limit dostaje 400 i trzeba go podzielić. Nieudane uwierzytelnienia są limitowane per IP klienta (`INGEST_FAILURE_RATE_LIMIT`, domyślnie 30 na minutę). Preflight CORS (`OPTIONS`) ma osobne okno na IP klienta (`INGEST_PREFLIGHT_RATE_LIMIT`, domyślnie 120 na minutę) i nie zużywa budżetu projektu |
 | Limity rozmiaru | 1 MiB w transmisji i po dekompresji, 100 elementów w envelope'ie, głębokość JSON 64. Gdy klucz przychodzi tylko w `dsn` envelope'a, nagłówek envelope'a może mieć 48 KiB i musi się skończyć w pierwszych 64 KiB skompresowanych danych, inaczej 413 |
 | Zapisywane dane | Komunikat, łańcuch wyjątków (ostatnie 10) z ramkami stosu (ostatnie 250), kontekstem źródła i zmiennymi lokalnymi, poziom, platforma, środowisko, release, nazwa transakcji, tagi, konteksty, użytkownik bez adresu IP (usuwany też z nagłówków żądania i `REMOTE_ADDR`), request, extra; `fingerprint` nadpisuje grupowanie (`{{ default }}` zachowuje domyślne części) |
-| Czyszczenie danych | Przed zapisem zdarzenia klucze wyglądające na sekrety dostają `[filtered]`, nagłówki auth i cookie są usuwane, a numery kart (Luhn) i IBAN-y w tekstach maskowane. Obejmuje to komunikat, wyjątki, kontekst i zmienne ramek, tagi, konteksty, request, użytkownika i extra, ale nie wartości liczbowe, release, transakcję ani fingerprint, więc uzupełnia czyszczenie w SDK, a nie je zastępuje. Do zapisu surowy payload czeka w kolejce Messengera; po wyczerpaniu ponowień zostaje w kolejce `failed` w PostgreSQL, którą `faultline:purge` czyści po 30 dniach |
+| Czyszczenie danych | Przed zapisem zdarzenia sekrety, numery kart i IBAN-y są maskowane zgodnie z opisem w sekcji [Co jest maskowane](#co-jest-maskowane). Uzupełnia to czyszczenie w SDK, a nie je zastępuje. Do zapisu surowy payload czeka w kolejce Messengera; po wyczerpaniu ponowień zostaje w kolejce `failed` w PostgreSQL, którą `faultline:purge` czyści po 30 dniach |
 | Bez obsługi | Breadcrumbs, dane wydajności, release health, załączniki i minidumpy, profile, monitory cron, logi, source mapy i symbole debugowania |
+
+## Co jest maskowane
+
+| Dane | Co się dzieje |
+| --- | --- |
+| Sekrety | Wartość zmienia się w `[filtered]`, gdy jej klucz zawiera `password`, `passwd`, `secret`, `token`, `api_key`, `authorization`, `basic_auth`, `bearer`, `cookie`, `session`, `csrf`, `dsn`, `private` albo osobne słowo `auth` (`x-auth-token`, ale nie `author`). Wielkość liter nie ma znaczenia |
+| Numery kart | Od 13 do 19 cyfr z poprawną sumą Luhna zmienia się w `[card]`, także gdy dzielą je pojedyncze spacje lub myślniki. Dotyczy to też liczb całkowitych, poza mającymi 13, 16 i 19 cyfr i zaczynającymi się od 1, które są traktowane jak znaczniki czasu |
+| IBAN-y | IBAN zapisany wielkimi literami, z poprawną sumą kontrolną, zmienia się w `[iban]`, także z pojedynczymi spacjami. Zostaje, gdy po pojedynczej spacji stoi za nim liczba lub słowo wielkimi literami |
+| Nagłówki i adresy | `Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie` i nagłówki z adresem klienta (`X-Forwarded-For`, `X-Real-IP`, `Forwarded`, `CF-Connecting-IP`, `True-Client-IP`) są usuwane, podobnie jak `REMOTE_ADDR`, ciasteczka żądania i `ip_address` użytkownika |
+
+Gdzie to działa:
+
+- Sekrety według klucza: tagi, konteksty, użytkownik, extra, zmienne lokalne, mechanizm wyjątku oraz żądanie: nagłówki, środowisko, parametry adresu URL (także po `#`), query string i treść. W surowej treści klucze są wyszukiwane, gdy jest to formularz lub JSON, także JSON ucięty lub uszkodzony.
+- Numery kart i IBAN-y: wszystko powyżej, razem z kluczami, a także komunikat, nazwa transakcji, typ i wartość wyjątku oraz kontekst źródła.
+- Zakodowane numery kart i IBAN-y: kodowanie URL (`%20`, `+`) w adresie URL, query stringu i treści formularza, sekwencje `\u` w surowej treści JSON.
+
+Bez maskowania: liczby zmiennoprzecinkowe, release, środowisko, platforma, fingerprint, moduł wyjątku oraz nazwy plików, modułów i funkcji w ramkach stosu. Klucze nie są wyszukiwane wewnątrz innego tekstu, np. w komunikacie, w treści tekstowej lub multipart ani w adresie URL w nagłówku.

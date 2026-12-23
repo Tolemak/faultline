@@ -1,0 +1,131 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Processing;
+
+final class NumberMasker
+{
+    private const string CARD = '[card]';
+    private const string IBAN = '[iban]';
+
+    private const string SEPARATOR = '/([ +-]|(?:%|\\\\u00)2[0D])/i';
+    private const string RUN_BREAK = '/((?:[ +-]|(?:%|\\\\u00)2[0D]){2,64}+|(?:[ +-]|(?:%|\\\\u00)2[0D])\z)/i';
+    private const string ENCODED_BYTE = '/(?:%|\\\\u00)([\dA-F]{2})/i';
+    private const string TIMESTAMP = '/^1\d{12}(?:\d{3}){0,2}$/';
+    private const int MIN_CARD_LENGTH = 13;
+    private const int MAX_CARD_LENGTH = 19;
+    private const int MIN_CARD_GROUP = 3;
+
+    public static function mask(string $text, TextEncoding $encoding = TextEncoding::Plain): string
+    {
+        if (TextEncoding::Plain !== $encoding) {
+            $text = self::maskEncoded($text, $encoding);
+        }
+
+        return self::maskEncoded($text, TextEncoding::Plain);
+    }
+
+    /**
+     * Leaves Unix timestamps in milliseconds, microseconds and nanoseconds alone.
+     */
+    public static function maskInteger(int $value): int|string
+    {
+        $digits = (string) $value;
+
+        return 1 !== preg_match(self::TIMESTAMP, $digits) && Checksum::luhn($digits) ? self::CARD : $value;
+    }
+
+    /**
+     * Masks IBANs before cards, because their digits may look like a card, and again once a card behind an IBAN is gone.
+     */
+    private static function maskEncoded(string $text, TextEncoding $encoding): string
+    {
+        return self::maskIbans(self::maskCards(self::maskIbans($text, $encoding), $encoding), $encoding);
+    }
+
+    private static function maskIbans(string $text, TextEncoding $encoding): string
+    {
+        return preg_replace_callback(
+            $encoding->ibanPattern(),
+            static fn (array $match): string => Checksum::iban(str_replace('+', ' ', self::decode($match[0]))) ? self::IBAN : $match[0],
+            $text,
+        ) ?? Scrubber::FILTERED;
+    }
+
+    private static function maskCards(string $text, TextEncoding $encoding): string
+    {
+        return preg_replace_callback(
+            $encoding->cardPattern(),
+            static fn (array $match): string => \strlen($match[0]) < self::MIN_CARD_LENGTH ? $match[0] : self::maskCardsInRuns($match[0]),
+            $text,
+        ) ?? Scrubber::FILTERED;
+    }
+
+    private static function maskCardsInRuns(string $digits): string
+    {
+        $runs = preg_split(self::RUN_BREAK, $digits, flags: \PREG_SPLIT_DELIM_CAPTURE);
+
+        return false === $runs ? Scrubber::FILTERED : implode('', array_map(self::maskCardsInRun(...), $runs));
+    }
+
+    /**
+     * Masks whole groups only, so an unseparated id longer than a card is never cut.
+     */
+    private static function maskCardsInRun(string $run): string
+    {
+        if (\strlen($run) < self::MIN_CARD_LENGTH) {
+            return $run;
+        }
+
+        $parts = preg_split(self::SEPARATOR, $run, flags: \PREG_SPLIT_DELIM_CAPTURE) ?: [$run];
+        $groups = preg_split(self::SEPARATOR, self::decode($run)) ?: [];
+
+        $masked = '';
+        $maskedUntil = -1;
+        foreach (array_keys($groups) as $index) {
+            $cardEnd = self::findCardEnd($groups, $index);
+            if (null !== $cardEnd) {
+                $masked .= $index > $maskedUntil ? self::CARD : '';
+                $maskedUntil = max($maskedUntil, $cardEnd);
+            }
+            if ($index > $maskedUntil) {
+                $masked .= $parts[2 * $index];
+            }
+            if ($index >= $maskedUntil) {
+                $masked .= $parts[2 * $index + 1] ?? '';
+            }
+        }
+
+        return -1 === $maskedUntil && Checksum::luhn(implode('', $groups)) ? self::CARD : $masked;
+    }
+
+    /**
+     * @param array<int, string> $groups
+     */
+    private static function findCardEnd(array $groups, int $start): ?int
+    {
+        $digits = '';
+        $end = null;
+        for ($index = $start; \strlen($groups[$index] ?? '') >= self::MIN_CARD_GROUP; ++$index) {
+            $digits .= $groups[$index];
+            if (\strlen($digits) > self::MAX_CARD_LENGTH) {
+                break;
+            }
+            if (Checksum::luhn($digits)) {
+                $end = $index;
+            }
+        }
+
+        return $end;
+    }
+
+    private static function decode(string $text): string
+    {
+        return (string) preg_replace_callback(
+            self::ENCODED_BYTE,
+            static fn (array $match): string => (string) hex2bin($match[1]),
+            $text,
+        );
+    }
+}
