@@ -38,9 +38,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         with:
-          php-version: '8.4'
+          php-version: '8.5'
           extensions: pdo_pgsql, intl, zip
           coverage: pcov
           tools: composer:v2
@@ -102,7 +102,7 @@ jobs:
   quality-gate:
     needs: [checks]
     if: ${{ !cancelled() }}
-    uses: Tolemak/.github/.github/workflows/quality-gate.yml@b2d0751e30f19a20e966a927c4de3fd089edc83d # v2.0.1
+    uses: Tolemak/.github/.github/workflows/quality-gate.yml@4d00466887a8b43aeb34f1cf54f3ccf394132d35 # v2.1.0
     with:
       needs: ${{ toJSON(needs) }}
       coverage-paths: src/**/*.php

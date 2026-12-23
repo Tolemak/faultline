@@ -25,3 +25,27 @@ updates:
         patterns: ["*"]
       github-actions:
         patterns: ['*']
+
+  - package-ecosystem: docker
+    directories:
+      - /container
+      - /container/dev
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      docker:
+        patterns: ['*']
+
+  - package-ecosystem: docker-compose
+    directories:
+      - /
+      - /container
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      docker-compose:
+        patterns: ['*']
