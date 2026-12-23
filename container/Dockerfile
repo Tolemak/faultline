@@ -1,6 +1,6 @@
-FROM php:8.4-apache AS base
+FROM php:8.5-apache-trixie@sha256:482f5e761acf3dae9115046094165205ec33f6492de9d0f1fc714a634f2b2d5e AS base
 
-COPY --from=mlocati/php-extension-installer:2 /usr/bin/install-php-extensions /usr/local/bin/
+COPY --from=mlocati/php-extension-installer:2@sha256:584fcc217b94a10187367552f6571cd8680ee4bf22bd752f1087a7d55e35e7de /usr/bin/install-php-extensions /usr/local/bin/
 
 RUN install-php-extensions pdo_pgsql intl opcache \
     && a2enmod headers expires \
@@ -17,7 +17,7 @@ WORKDIR /app
 
 FROM base AS build
 
-COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
+COPY --from=composer:2@sha256:e9b7acaf51666397cca0df2e570b7e1bf01a3bb8154737244025b6e215baaa0e /usr/bin/composer /usr/local/bin/composer
 RUN install-php-extensions zip
 
 ENV APP_ENV=prod \
