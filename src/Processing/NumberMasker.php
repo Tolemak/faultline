@@ -20,10 +20,10 @@ final class NumberMasker
     public static function mask(string $text, TextEncoding $encoding = TextEncoding::Plain): string
     {
         if (TextEncoding::Plain !== $encoding) {
-            $text = self::maskEncoded($text, $encoding);
+            $text = self::maskNumbers($text, $encoding->encodedIbanPattern(), $encoding->encodedCardPattern());
         }
 
-        return self::maskEncoded($text, TextEncoding::Plain);
+        return self::maskNumbers($text, $encoding->plainIbanPattern(), $encoding->plainCardPattern());
     }
 
     /**
@@ -39,24 +39,24 @@ final class NumberMasker
     /**
      * Masks IBANs before cards, because their digits may look like a card, and again once a card behind an IBAN is gone.
      */
-    private static function maskEncoded(string $text, TextEncoding $encoding): string
+    private static function maskNumbers(string $text, string $ibanPattern, string $cardPattern): string
     {
-        return self::maskIbans(self::maskCards(self::maskIbans($text, $encoding), $encoding), $encoding);
+        return self::maskIbans(self::maskCards(self::maskIbans($text, $ibanPattern), $cardPattern), $ibanPattern);
     }
 
-    private static function maskIbans(string $text, TextEncoding $encoding): string
+    private static function maskIbans(string $text, string $pattern): string
     {
         return preg_replace_callback(
-            $encoding->ibanPattern(),
+            $pattern,
             static fn (array $match): string => Checksum::iban(str_replace('+', ' ', self::decode($match[0]))) ? self::IBAN : $match[0],
             $text,
         ) ?? Scrubber::FILTERED;
     }
 
-    private static function maskCards(string $text, TextEncoding $encoding): string
+    private static function maskCards(string $text, string $pattern): string
     {
         return preg_replace_callback(
-            $encoding->cardPattern(),
+            $pattern,
             static fn (array $match): string => \strlen($match[0]) < self::MIN_CARD_LENGTH ? $match[0] : self::maskCardsInRuns($match[0]),
             $text,
         ) ?? Scrubber::FILTERED;
@@ -70,9 +70,25 @@ final class NumberMasker
     }
 
     /**
-     * Masks whole groups only, so an unseparated id longer than a card is never cut.
+     * Allows short outer groups only when nothing better fits, so an expiry date next to a card stays.
      */
     private static function maskCardsInRun(string $run): string
+    {
+        $masked = self::maskGroups($run, self::MIN_CARD_GROUP);
+        if ($masked === $run && Checksum::luhn(self::decode($run))) {
+            return self::CARD;
+        }
+
+        return implode(self::CARD, array_map(
+            static fn (string $rest): string => self::maskGroups($rest, 1),
+            explode(self::CARD, $masked),
+        ));
+    }
+
+    /**
+     * Masks whole groups only, so an unseparated id longer than a card is never cut.
+     */
+    private static function maskGroups(string $run, int $minOuterGroup): string
     {
         if (\strlen($run) < self::MIN_CARD_LENGTH) {
             return $run;
@@ -84,7 +100,7 @@ final class NumberMasker
         $masked = '';
         $maskedUntil = -1;
         foreach (array_keys($groups) as $index) {
-            $cardEnd = self::findCardEnd($groups, $index);
+            $cardEnd = self::findCardEnd($groups, $index, $minOuterGroup);
             if (null !== $cardEnd) {
                 $masked .= $index > $maskedUntil ? self::CARD : '';
                 $maskedUntil = max($maskedUntil, $cardEnd);
@@ -97,23 +113,26 @@ final class NumberMasker
             }
         }
 
-        return -1 === $maskedUntil && Checksum::luhn(implode('', $groups)) ? self::CARD : $masked;
+        return $masked;
     }
 
     /**
      * @param array<int, string> $groups
      */
-    private static function findCardEnd(array $groups, int $start): ?int
+    private static function findCardEnd(array $groups, int $start, int $minOuterGroup): ?int
     {
         $digits = '';
         $end = null;
-        for ($index = $start; \strlen($groups[$index] ?? '') >= self::MIN_CARD_GROUP; ++$index) {
+        for ($index = $start; \strlen($groups[$index] ?? '') >= $minOuterGroup; ++$index) {
             $digits .= $groups[$index];
             if (\strlen($digits) > self::MAX_CARD_LENGTH) {
                 break;
             }
-            if (Checksum::luhn($digits)) {
+            if (\strlen($digits) >= self::MIN_CARD_LENGTH && Checksum::luhn($digits)) {
                 $end = $index;
+            }
+            if ($index > $start && \strlen($groups[$index]) < self::MIN_CARD_GROUP) {
+                break;
             }
         }
 

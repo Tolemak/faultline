@@ -22,14 +22,15 @@ Aplikacje zostają przy oficjalnych SDK Sentry i zmieniają tylko DSN. Sprawdzon
 | Dane | Co się dzieje |
 | --- | --- |
 | Sekrety | Wartość zmienia się w `[filtered]`, gdy jej klucz zawiera `password`, `passwd`, `secret`, `token`, `api_key`, `authorization`, `basic_auth`, `bearer`, `cookie`, `session`, `csrf`, `dsn`, `private` albo osobne słowo `auth` (`x-auth-token`, ale nie `author`). Wielkość liter nie ma znaczenia |
-| Numery kart | Od 13 do 19 cyfr z poprawną sumą Luhna zmienia się w `[card]`, także gdy dzielą je pojedyncze spacje lub myślniki. Dotyczy to też liczb całkowitych, poza mającymi 13, 16 i 19 cyfr i zaczynającymi się od 1, które są traktowane jak znaczniki czasu |
+| Numery kart | Od 13 do 19 cyfr z poprawną sumą Luhna zmienia się w `[card]`, także gdy dzielą je pojedyncze spacje lub myślniki. Gdy obok karty stoją inne liczby, wszystkie jej grupy muszą mieć co najmniej trzy cyfry, poza pierwszą i ostatnią: `12 41 1111 1111 1111 11` zmienia się w `12 [card]`, ale lista taka jak `12 41 11 11 11 11 11 11 11` zostaje. Dotyczy to też liczb całkowitych, poza mającymi 13, 16 i 19 cyfr i zaczynającymi się od 1, które są traktowane jak znaczniki czasu |
 | IBAN-y | IBAN zapisany wielkimi literami, z poprawną sumą kontrolną, zmienia się w `[iban]`, także z pojedynczymi spacjami. Zostaje, gdy po pojedynczej spacji stoi za nim liczba lub słowo wielkimi literami |
 | Nagłówki i adresy | `Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie` i nagłówki z adresem klienta (`X-Forwarded-For`, `X-Real-IP`, `Forwarded`, `CF-Connecting-IP`, `True-Client-IP`) są usuwane, podobnie jak `REMOTE_ADDR`, ciasteczka żądania i `ip_address` użytkownika |
 
 Gdzie to działa:
 
-- Sekrety według klucza: tagi, konteksty, użytkownik, extra, zmienne lokalne, mechanizm wyjątku oraz żądanie: nagłówki, środowisko, parametry adresu URL (także po `#`), query string i treść. W surowej treści klucze są wyszukiwane, gdy jest to formularz lub JSON, także JSON ucięty lub uszkodzony.
+- Sekrety według klucza: tagi, konteksty, użytkownik, extra, zmienne lokalne, mechanizm wyjątku oraz żądanie: nagłówki, środowisko, parametry adresu URL (także po `#`), query string i treść. W surowej treści klucze są wyszukiwane, gdy jest to formularz lub JSON, także JSON ucięty lub uszkodzony. W takim niepoprawnym JSON-ie każdy tekst przed dwukropkiem jest traktowany jak klucz, nawet wewnątrz wartości, więc maskowanie może objąć więcej niż sam sekret.
 - Numery kart i IBAN-y: wszystko powyżej, razem z kluczami, a także komunikat, nazwa transakcji, typ i wartość wyjątku oraz kontekst źródła.
-- Zakodowane numery kart i IBAN-y: kodowanie URL (`%20`, `+`) w adresie URL, query stringu i treści formularza, sekwencje `\u` w surowej treści JSON.
+- Zakodowane numery kart i IBAN-y: kodowanie URL (`%20`, `+`) w adresie URL, query stringu i treści formularza, sekwencje `\u` w surowej treści JSON. Cyfry takiej sekwencji nie należą do numeru: w `%2012345678901` numerem jest `12345678901`.
+- Klucze jednej mapy, które po maskowaniu wyglądają tak samo, dostają numer, więc żadna wartość nie ginie: `[card]`, `[card] 2`.
 
 Bez maskowania: liczby zmiennoprzecinkowe, release, środowisko, platforma, fingerprint, moduł wyjątku oraz nazwy plików, modułów i funkcji w ramkach stosu. Klucze nie są wyszukiwane wewnątrz innego tekstu, np. w komunikacie, w treści tekstowej lub multipart ani w adresie URL w nagłówku.

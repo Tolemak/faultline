@@ -50,8 +50,9 @@ final class Scrubber
         }
 
         $scrubbed = [];
+        $repeats = [];
         foreach ($value as $key => $item) {
-            $scrubbed[$this->scrubKey($key)] = \is_string($key) && $this->isSensitiveKey($key) ? self::FILTERED : $this->scrub($item);
+            $scrubbed[$this->scrubKey($key, $scrubbed, $repeats)] = \is_string($key) && $this->isSensitiveKey($key) ? self::FILTERED : $this->scrub($item);
         }
 
         return $scrubbed;
@@ -69,26 +70,12 @@ final class Scrubber
 
     public function scrubQueryString(string $query): string
     {
-        if ('' === $query) {
-            return $query;
-        }
-
-        $pairs = [];
-        foreach (explode('&', $query) as $pair) {
-            [$key] = explode('=', $pair, 2);
-            $pairs[] = $this->isSensitiveKey(urldecode($key)) ? $key.'='.self::FILTERED : $pair;
-        }
-
-        return NumberMasker::mask(implode('&', $pairs), TextEncoding::Url);
+        return NumberMasker::mask($this->filterQuery($query), TextEncoding::Url);
     }
 
     public function scrubUrl(string $url): string
     {
-        $parts = explode('#', $url, 2);
-        $address = explode('?', $parts[0], 2);
-        $scrubbed = NumberMasker::mask($address[0], TextEncoding::Url).(isset($address[1]) ? '?'.$this->scrubQueryString($address[1]) : '');
-
-        return isset($parts[1]) ? $scrubbed.'#'.$this->scrubFragment($parts[1]) : $scrubbed;
+        return NumberMasker::mask($this->filterUrl($url), TextEncoding::Url);
     }
 
     public function scrubBody(string $body): string
@@ -100,18 +87,64 @@ final class Scrubber
         };
     }
 
-    private function scrubKey(int|string $key): string
+    /**
+     * Numbers a key that is already taken, because different numbers are masked to the same text.
+     *
+     * @param array<mixed>       $taken
+     * @param array<string, int> $repeats
+     */
+    private function scrubKey(int|string $key, array $taken, array &$repeats): string
     {
-        return \is_int($key) ? (string) NumberMasker::maskInteger($key) : $this->scrubString($key);
+        $scrubbed = \is_int($key) ? (string) NumberMasker::maskInteger($key) : $this->scrubString($key);
+        $free = $scrubbed;
+        while (\array_key_exists($free, $taken)) {
+            $repeats[$scrubbed] = ($repeats[$scrubbed] ?? 1) + 1;
+            $free = $scrubbed.' '.$repeats[$scrubbed];
+        }
+
+        return $free;
     }
 
-    private function scrubFragment(string $fragment): string
+    private function filterQuery(string $query): string
     {
-        return match (true) {
-            str_contains(explode('?', $fragment, 2)[0], '=') => $this->scrubQueryString($fragment),
-            str_contains($fragment, '?') => $this->scrubUrl($fragment),
-            default => NumberMasker::mask($fragment, TextEncoding::Url),
-        };
+        $pairs = [];
+        foreach (explode('&', $query) as $pair) {
+            [$key] = explode('=', $pair, 2);
+            $pairs[] = $this->isSensitiveKey(urldecode($key)) ? $key.'='.self::FILTERED : $pair;
+        }
+
+        return implode('&', $pairs);
+    }
+
+    /**
+     * Reads a fragment as a query when "=" comes first and as another address when "?" does.
+     */
+    private function filterUrl(string $url): string
+    {
+        $filtered = '';
+        $offset = 0;
+        $delimiter = strcspn($url, '=?');
+        while (false !== ($hash = strpos($url, '#', $offset))) {
+            $filtered .= $this->filterAddress(substr($url, $offset, $hash - $offset)).'#';
+            $offset = $hash + 1;
+            if ($delimiter < $offset) {
+                $delimiter = $offset + strcspn($url, '=?', $offset);
+            }
+            if ('?' !== ($url[$delimiter] ?? '')) {
+                $rest = substr($url, $offset);
+
+                return $filtered.($delimiter < \strlen($url) ? $this->filterQuery($rest) : $rest);
+            }
+        }
+
+        return $filtered.$this->filterAddress(substr($url, $offset));
+    }
+
+    private function filterAddress(string $address): string
+    {
+        $parts = explode('?', $address, 2);
+
+        return isset($parts[1]) ? $parts[0].'?'.$this->filterQuery($parts[1]) : $address;
     }
 
     /**
@@ -122,8 +155,9 @@ final class Scrubber
     private function scrubMap(array $map): array
     {
         $scrubbed = [];
+        $repeats = [];
         foreach ($map as $key => $value) {
-            $scrubbed[$this->scrubKey($key)] = $this->isSensitiveKey((string) $key) ? self::FILTERED : $this->scrub($value);
+            $scrubbed[$this->scrubKey($key, $scrubbed, $repeats)] = $this->isSensitiveKey((string) $key) ? self::FILTERED : $this->scrub($value);
         }
 
         return $scrubbed;
@@ -137,8 +171,9 @@ final class Scrubber
     private function scrubTags(array $tags): array
     {
         $scrubbed = [];
+        $repeats = [];
         foreach ($tags as $key => $value) {
-            $scrubbed[$this->scrubKey($key)] = $this->isSensitiveKey((string) $key) ? self::FILTERED : $this->scrubString($value);
+            $scrubbed[$this->scrubKey($key, $scrubbed, $repeats)] = $this->isSensitiveKey((string) $key) ? self::FILTERED : $this->scrubString($value);
         }
 
         return $scrubbed;
@@ -208,10 +243,11 @@ final class Scrubber
     private function scrubQueryArray(array $query): array
     {
         $scrubbed = [];
+        $repeats = [];
         foreach ($query as $key => $item) {
             $isSecretPair = \is_int($key) && \is_array($item) && 2 === \count($item)
                 && \is_string($item[0] ?? null) && $this->isSensitiveKey($item[0]);
-            $scrubbed[$this->scrubKey($key)] = match (true) {
+            $scrubbed[$this->scrubKey($key, $scrubbed, $repeats)] = match (true) {
                 $isSecretPair => [$this->scrubString($item[0]), self::FILTERED],
                 \is_string($key) && $this->isSensitiveKey($key) => self::FILTERED,
                 default => $this->scrub($item),

@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Processing;
 
+use App\Processing\Checksum;
 use App\Processing\Scrubber;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Process\PhpProcess;
 
 final class ScrubberTest extends TestCase
 {
@@ -51,6 +53,10 @@ final class ScrubberTest extends TestCase
         yield 'two cards' => ['4111 1111 1111 1111 5500 0000 0000 0004', '[card] [card]'];
         yield 'card in uneven groups' => ['41 11 11 11 11 11 11 11', '[card]'];
         yield 'card in uneven groups inside a sentence' => ['paid 41 11 11 11 11 11 11 11 - 2 items', 'paid [card] - 2 items'];
+        yield 'number before a card with short outer groups' => ['12 41 1111 1111 1111 11', '12 [card]'];
+        yield 'numbers on both sides of a card with short outer groups' => ['12 41 1111 1111 1111 11 34', '12 [card] 34'];
+        yield 'number before a card with one short outer group' => ['12-4-1111-1111-1111-111', '12-[card]'];
+        yield 'card with short outer groups after another card' => ['5500 0000 0000 0004 12 41 1111 1111 1111 11', '[card] 12 [card]'];
     }
 
     #[DataProvider('textsWithCardsNextToDigits')]
@@ -69,6 +75,8 @@ final class ScrubberTest extends TestCase
         yield 'dates in a row' => ['2026-12-23 2026-12-24 2026-12-25'];
         yield 'columns separated by two spaces' => ['4111  1111  1111  1111'];
         yield 'list of small numbers' => ['10 20 30 40 50 60 70 80 90 100'];
+        yield 'list of two-digit numbers containing the digits of a card' => ['12 41 11 11 11 11 11 11 11'];
+        yield 'list of numbers with short ones between long ones' => ['12 4111 11 11 1111 1111'];
     }
 
     #[DataProvider('longIds')]
@@ -100,6 +108,44 @@ final class ScrubberTest extends TestCase
         self::assertSame(['app' => ['[card]' => 'a', 'name' => 'shop']], $scrubbed->contexts);
         self::assertSame(['[card]' => 'a', 'nested' => ['[card]' => ['[card]' => 'b']], 'list' => ['x', 'y']], $scrubbed->extra);
         self::assertSame(['data' => ['[card]' => 'a', 'step' => 2]], $scrubbed->request);
+    }
+
+    public function testEveryValueStaysWhenKeysOfOneMapAreMaskedToTheSameText(): void
+    {
+        $cards = ['4111111111111111' => 'a', '5500-0000-0000-0004' => 'b', '[card] 2' => 'c', '3782 822463 10005' => 'd'];
+        $stored = ['[card]' => 'a', '[card] 2' => 'b', '[card] 2 2' => 'c', '[card] 3' => 'd'];
+        $event = EventFactory::normalized([
+            'tags' => $cards,
+            'contexts' => $cards,
+            'extra' => ['nested' => $cards, 'masked' => ['token 4111111111111111' => 'x', 'token 5500000000000004' => 'y']],
+            'request' => ['query_string' => $cards, 'data' => $cards],
+        ]);
+
+        $scrubbed = (new Scrubber())->scrubEvent($event);
+
+        self::assertSame($stored, $scrubbed->tags);
+        self::assertSame($stored, $scrubbed->contexts);
+        self::assertSame(['nested' => $stored, 'masked' => ['token [card]' => Scrubber::FILTERED, 'token [card] 2' => Scrubber::FILTERED]], $scrubbed->extra);
+        self::assertSame(['query_string' => $stored, 'data' => $stored], $scrubbed->request);
+    }
+
+    public function testManyKeysMaskedToTheSameTextAreStoredInTime(): void
+    {
+        $keys = [];
+        for ($number = 0; \count($keys) < 40_000; ++$number) {
+            $key = \sprintf('4%015d', $number);
+            if (Checksum::luhn($key)) {
+                $keys[$key] = $number;
+            }
+        }
+        $startedAt = hrtime(true);
+
+        $stored = (new Scrubber())->scrub($keys);
+
+        self::assertLessThan(5.0, (hrtime(true) - $startedAt) / 1e9);
+        self::assertIsArray($stored);
+        self::assertTrue(array_values($keys) === array_values($stored), 'Every value must stay in its place.');
+        self::assertSame('[card] 40000', array_key_last($stored));
     }
 
     public function testCardStoredAsAnIntegerIsMaskedAndOrdinaryIntegersStay(): void
@@ -143,6 +189,47 @@ final class ScrubberTest extends TestCase
         self::assertSame('https://shop.example.com/#access_token=[filtered]&redirect=/pay?step=1', $scrubber->scrubUrl('https://shop.example.com/#access_token=abc&redirect=/pay?step=1'));
         self::assertSame('https://shop.example.com/a?q=1#/pay?token=[filtered]', $scrubber->scrubUrl('https://shop.example.com/a?q=1#/pay?token=abc'));
         self::assertSame('https://shop.example.com/#/session/[card]', $scrubber->scrubUrl('https://shop.example.com/#/session/4111111111111111'));
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function urlsWithSeveralFragments(): iterable
+    {
+        yield 'secret in the last fragment' => ['/a#/b?token=abc&q=1#/c?token=def#/d?token=ghi', '/a#/b?token=[filtered]&q=1#/c?token=[filtered]#/d?token=[filtered]'];
+        yield 'secret in a fragment without a question mark' => ['/a#/b?q=1#token=abc&step=2', '/a#/b?q=1#token=[filtered]&step=2'];
+        yield 'fragments before a parameter' => ['/a#b#c?token=abc', '/a#b#c?token=[filtered]'];
+        yield 'card in the last fragment' => ['/a#/b?q=1#/c/4111%201111%201111%201111', '/a#/b?q=1#/c/[card]'];
+        yield 'empty parts' => ['?#?#', '?#?#'];
+    }
+
+    #[DataProvider('urlsWithSeveralFragments')]
+    public function testSecretInAnyFragmentOfAUrlIsFiltered(string $url, string $stored): void
+    {
+        self::assertSame($stored, (new Scrubber())->scrubUrl($url));
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function repeatedUrlParts(): iterable
+    {
+        yield 'fragments with parameters' => ['#?', '#?token=abc'];
+        yield 'fragments without parameters' => ['#', '?token=abc'];
+        yield 'fragments with a path' => ['#a?b', '#?token=abc'];
+    }
+
+    #[DataProvider('repeatedUrlParts')]
+    public function testMegabyteOfUrlFragmentsIsFilteredWithinTheWorkerMemoryLimit(string $repeated, string $end): void
+    {
+        $autoload = var_export(\dirname(__DIR__, 3).'/vendor/autoload.php', true);
+        $url = \sprintf('str_repeat(%s, %d).%s', var_export($repeated, true), intdiv(1_048_576, \strlen($repeated)), var_export($end, true));
+        $process = new PhpProcess("<?php ini_set('memory_limit', '64M'); require $autoload; echo (new App\\Processing\\Scrubber())->scrubUrl($url);", timeout: 20);
+
+        $process->run();
+
+        self::assertSame(0, $process->getExitCode(), substr($process->getOutput().$process->getErrorOutput(), -500));
+        self::assertTrue(str_repeat($repeated, intdiv(1_048_576, \strlen($repeated))).str_replace('abc', Scrubber::FILTERED, $end) === $process->getOutput(), 'Only the token may change.');
     }
 
     public function testScrubsAWholeEvent(): void
@@ -289,6 +376,9 @@ final class ScrubberTest extends TestCase
         yield 'expiry date after plus signs' => ['card=4111+1111+1111+1111+12/27', 'card=[card]+12/27'];
         yield 'expiry date after %20' => ['card=4111%201111%201111%201111%2012%2F27&step=2', 'card=[card]%2012%2F27&step=2'];
         yield 'number before the card' => ['card=12%204111+1111+1111+1111', 'card=12%20[card]'];
+        yield 'number before a card with short outer groups' => ['card=12+41%201111+1111+1111+11', 'card=12+[card]'];
+        yield 'digits of an escape in front of a number' => ['q=abc%2012345678901', 'q=abc%2012345678901'];
+        yield 'digits of an escape in front of a card' => ['q=abc%204111111111111111', 'q=abc%20[card]'];
     }
 
     #[DataProvider('queriesWithCards')]
@@ -321,6 +411,9 @@ final class ScrubberTest extends TestCase
         yield 'sensitive key' => ['{"token\u00204111\u00201111\u00201111\u00201111":"x"}', '{"token\u0020[card]":"[filtered]"}'];
         yield 'expiry date after the card' => ['{"card":"4111\u00201111\u00201111\u00201111\u002012/27"}', '{"card":"[card]\u002012/27"}'];
         yield 'number before the card' => ['{"card":"12\u00204111\u00201111\u00201111\u00201111"}', '{"card":"12\u0020[card]"}'];
+        yield 'digits of an escape in front of a number' => ['{"q":"abc\u002012345678901"}', '{"q":"abc\u002012345678901"}'];
+        yield 'digits after an escaped backslash' => ['{"path":"C:\\\\4111111111111111"}', '{"path":"C:\\\\[card]"}'];
+        yield 'card after a broken escape' => ['{"path":"C:\4111111111111111"}', '{"path":"C:\[card]"}'];
         yield 'JSON cut after the card' => ['{"card":"4111\u00201111\u00201111\u00201111\u00', '{"card":"[card]\u00'];
     }
 
@@ -343,6 +436,8 @@ final class ScrubberTest extends TestCase
         yield 'digits that look like a card' => ['iban=DE77+3704+0044+0532+0008+00', 'iban=[iban]'];
         yield 'card after the IBAN' => ['pay=DE89+3704+0044+0532+0130+00+4111+1111+1111+1111', 'pay=[iban]+[card]'];
         yield 'wrong checksum' => ['iban=DE88+3704+0044+0532+0130+00', 'iban=DE88+3704+0044+0532+0130+00'];
+        yield 'word in capital letters after the IBAN' => ['iban=DE89370400440532013000+ABC', 'iban=[iban]+ABC'];
+        yield 'escape that looks like a country code' => ['q=%DE89370400440532013000', 'q=%DE89370400440532013000'];
         yield 'escaped JSON spaces' => ['{"iban":"DE89\u00203704\u00200044\u00200532\u00200130\u002000","step":2}', '{"iban":"[iban]","step":2}'];
         yield 'escaped JSON letters and digits' => ['{"iban":"\u0044\u0045\u003889370400440532013000"}', '{"iban":"\u0044\u0045\u003889370400440532013000"}'];
         yield 'escaped JSON letters of a valid IBAN' => ['{"iban":"\u0044\u0045\u00389370400440532013000"}', '{"iban":"[iban]"}'];
@@ -387,6 +482,14 @@ final class ScrubberTest extends TestCase
         yield 'single opening bracket' => ['{', '{'];
         yield 'broken unicode escape in a key' => ['{"\u00zztoken":"abc","step":2}', '{"\u00zztoken":"[filtered]","step":2}'];
         yield 'one JSON document per line' => ["{\"token\":\"abc\"}\n{\"password\":\"hunter2\"}", "{\"token\":\"[filtered]\"}\n{\"password\":\"[filtered]\"}"];
+        yield 'missing closing quote before a secret' => ['{"x":"oops,"token":"abc"}', '{"x":"oops,"token":"[filtered]"}'];
+        yield 'missing closing quote before an escaped secret key' => ['{"x":"oops,"pass\u0077ord":"abc","step":2}', '{"x":"oops,"pass\u0077ord":"[filtered]","step":2}'];
+        yield 'missing opening quote of a secret key' => ['{"step":2,token":"abc"}', '{"step":2,token":"[filtered]"}'];
+        yield 'missing closing quote of a secret key' => ['{"token:"abc","step":2}', '{"token:"[filtered]","step":2}'];
+        yield 'secret key without quotes' => ['{step:2,token:"abc"}', '{step:2,token:"[filtered]"}'];
+        yield 'escaped secret key without quotes on its own line' => ["{\n  pass\\u0077ord: \"abc\"\n}", "{\n  pass\\u0077ord: \"[filtered]\"}"];
+        yield 'escaped quote inside a secret key' => ['{"x":"oops,"token\"x":"abc"}', '{"x":"oops,"token\"x":"[filtered]"}'];
+        yield 'secret in JSON inside a string that is cut off' => ['{"body":"{\"token\":\"abc\",\"st', '{"body":"{\"token\":"[filtered]"'];
     }
 
     #[DataProvider('malformedBodies')]
@@ -398,6 +501,15 @@ final class ScrubberTest extends TestCase
 
         self::assertSame('Declined', $scrubbed->message);
         self::assertSame(['method' => 'POST', 'data' => $stored], $scrubbed->request);
+    }
+
+    public function testTextThatLooksLikeASecretStaysInCorrectJson(): void
+    {
+        $scrubber = new Scrubber();
+
+        self::assertSame('{"note":"password: none"}', $scrubber->scrubBody('{"note":"password: none"}'));
+        self::assertSame("\xEF\xBB\xBF{\"note\":\"password: none\"}", $scrubber->scrubBody("\xEF\xBB\xBF{\"note\":\"password: none\"}"));
+        self::assertSame("{\"note\":\"Zo\xEB password: none\"}", $scrubber->scrubBody("{\"note\":\"Zo\xEB password: none\"}"));
     }
 
     public function testCardUsedAsAQueryKeyIsMasked(): void
@@ -442,6 +554,11 @@ final class ScrubberTest extends TestCase
         yield 'words that start like an IBAN' => ['q=', 'DE89+', 'x.&card=4111+1111+1111+1111'];
         yield 'encoded letters' => ['q=', '%44', '&card=4111+1111+1111+1111'];
         yield 'escaped JSON letters' => ['{"q":"', '\u0044', '","card":"4111\u00201111\u00201111\u00201111'];
+        yield 'groups with short outer ones' => ['q=', '41+1111+1111+1112+11+', 'x&card=4111+1111+1111+1111'];
+        yield 'JSON strings without a closing quote' => ['{', '"x":"oops,', '"card":"4111\u00201111\u00201111\u00201111'];
+        yield 'JSON quotes' => ['{', '"', ':"4111\u00201111\u00201111\u00201111'];
+        yield 'JSON colons' => ['{', 'a:', '"4111\u00201111\u00201111\u00201111'];
+        yield 'spaces after JSON quotes' => ['{', '"          ', '"4111\u00201111\u00201111\u00201111'];
     }
 
     #[DataProvider('hostileBodies')]
@@ -466,6 +583,17 @@ final class ScrubberTest extends TestCase
 
         self::assertLessThan(5.0, (hrtime(true) - $startedAt) / 1e9);
         self::assertSame('['.str_repeat('{"token":"[filtered]"},', $count), $stored);
+    }
+
+    public function testMegabyteOfSecretsInBrokenJsonIsFilteredInTime(): void
+    {
+        $count = intdiv(1_048_576, \strlen('"x":"oops,"token":"abc",'));
+        $startedAt = hrtime(true);
+
+        $stored = (new Scrubber())->scrubBody('{'.str_repeat('"x":"oops,"token":"abc",', $count));
+
+        self::assertLessThan(5.0, (hrtime(true) - $startedAt) / 1e9);
+        self::assertTrue('{'.str_repeat('"x":"oops,"token":"[filtered]",', $count) === $stored, 'Only the tokens may change.');
     }
 
     public function testExceptionTypeScrubbed(): void

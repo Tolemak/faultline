@@ -22,14 +22,15 @@ Apps keep the official Sentry SDKs and only point the DSN here. Tested with the 
 | Data | What happens |
 | --- | --- |
 | Secrets | The value becomes `[filtered]` when its key contains `password`, `passwd`, `secret`, `token`, `api_key`, `authorization`, `basic_auth`, `bearer`, `cookie`, `session`, `csrf`, `dsn`, `private` or the separate word `auth` (`x-auth-token`, but not `author`). Letter case does not matter |
-| Card numbers | 13 to 19 digits with a valid Luhn checksum become `[card]`, also when single spaces or dashes split them. Integers count too, except 13, 16 and 19-digit ones starting with 1, which are treated as timestamps |
+| Card numbers | 13 to 19 digits with a valid Luhn checksum become `[card]`, also when single spaces or dashes split them. When other numbers stand next to the card, all its groups need at least three digits, except the first and the last one: `12 41 1111 1111 1111 11` becomes `12 [card]`, but a list such as `12 41 11 11 11 11 11 11 11` stays. Integers count too, except 13, 16 and 19-digit ones starting with 1, which are treated as timestamps |
 | IBANs | An IBAN in capital letters with a valid checksum becomes `[iban]`, also with single spaces. It stays when a number or a word in capital letters follows after a single space |
 | Headers and addresses | `Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie` and headers with the client address (`X-Forwarded-For`, `X-Real-IP`, `Forwarded`, `CF-Connecting-IP`, `True-Client-IP`) are removed, and so are `REMOTE_ADDR`, the request cookies and the user's `ip_address` |
 
 Where it applies:
 
-- Secrets by key: tags, contexts, user, extra, local variables, exception mechanism, and the request: headers, environment, URL parameters (also after `#`), query string and body. A raw body is searched for keys when it is a form or JSON, also JSON that is cut off or malformed.
+- Secrets by key: tags, contexts, user, extra, local variables, exception mechanism, and the request: headers, environment, URL parameters (also after `#`), query string and body. A raw body is searched for keys when it is a form or JSON, also JSON that is cut off or malformed. In such broken JSON any text in front of a colon counts as a key, even inside a value, so more than the secret may be masked.
 - Card numbers and IBANs: all of the above, keys included, and the message, transaction name, exception type and value, and source context.
-- Encoded card numbers and IBANs: URL encoding (`%20`, `+`) in the URL, query string and form body, `\u` escapes in a raw JSON body.
+- Encoded card numbers and IBANs: URL encoding (`%20`, `+`) in the URL, query string and form body, `\u` escapes in a raw JSON body. The digits of an escape are not part of a number: in `%2012345678901` the number is `12345678901`.
+- Keys of one map that look the same after masking get a number, so no value is lost: `[card]`, `[card] 2`.
 
 Not masked: floating-point numbers, release, environment, platform, fingerprint, exception module, and file, module and function names in stack frames. Keys are not looked for inside other text, such as the message, a plain text or multipart body, or a URL in a header.
