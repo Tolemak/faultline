@@ -11,6 +11,7 @@ final class NumberMasker
 
     private const string SEPARATOR = '/([ +-]|(?:%|\\\\u00)2[0D])/i';
     private const string RUN_BREAK = '/((?:[ +-]|(?:%|\\\\u00)2[0D]){2,64}+|(?:[ +-]|(?:%|\\\\u00)2[0D])\z)/i';
+    private const string SHORT_GROUP = '/(?<!\d)\d{1,2}(?!\d)/';
     private const string ENCODED_BYTE = '/(?:%|\\\\u00)([\dA-F]{2})/i';
     private const string TIMESTAMP = '/^1\d{12}(?:\d{3}){0,2}$/';
     private const int MIN_CARD_LENGTH = 13;
@@ -94,8 +95,13 @@ final class NumberMasker
             return $run;
         }
 
+        $decoded = self::decode($run);
+        if ($minOuterGroup < self::MIN_CARD_GROUP && 1 !== preg_match(self::SHORT_GROUP, $decoded)) {
+            return $run;
+        }
+
         $parts = preg_split(self::SEPARATOR, $run, flags: \PREG_SPLIT_DELIM_CAPTURE) ?: [$run];
-        $groups = preg_split(self::SEPARATOR, self::decode($run)) ?: [];
+        $groups = preg_split(self::SEPARATOR, $decoded) ?: [];
 
         $masked = '';
         $maskedUntil = -1;

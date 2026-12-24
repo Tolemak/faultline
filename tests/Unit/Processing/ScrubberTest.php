@@ -138,11 +138,11 @@ final class ScrubberTest extends TestCase
                 $keys[$key] = $number;
             }
         }
-        $startedAt = hrtime(true);
 
-        $stored = (new Scrubber())->scrub($keys);
-
-        self::assertLessThan(5.0, (hrtime(true) - $startedAt) / 1e9);
+        $stored = self::resultInLinearTime(
+            static fn (): mixed => (new Scrubber())->scrub(\array_slice($keys, 0, 10_000, true)),
+            static fn (): mixed => (new Scrubber())->scrub($keys),
+        );
         self::assertIsArray($stored);
         self::assertTrue(array_values($keys) === array_values($stored), 'Every value must stay in its place.');
         self::assertSame('[card] 40000', array_key_last($stored));
@@ -564,12 +564,11 @@ final class ScrubberTest extends TestCase
     #[DataProvider('hostileBodies')]
     public function testCardAfterAMegabyteOfHostileInputIsMaskedInTime(string $start, string $repeated, string $end): void
     {
-        $body = $start.str_repeat($repeated, intdiv(1_048_576, \strlen($repeated))).$end;
-        $startedAt = hrtime(true);
+        $count = intdiv(1_048_576, \strlen($repeated));
+        $body = $start.str_repeat($repeated, $count).$end;
 
-        $stored = (new Scrubber())->scrubBody($body);
+        $stored = self::scrubBodyInLinearTime($start, $repeated, $count, $end);
 
-        self::assertLessThan(5.0, (hrtime(true) - $startedAt) / 1e9);
         self::assertSame('[card]', substr($stored, -6));
         self::assertTrue(str_starts_with($stored, substr($body, 0, -\strlen($end))), 'The text before the card must stay unchanged.');
     }
@@ -577,22 +576,18 @@ final class ScrubberTest extends TestCase
     public function testMegabyteOfSecretsIsFilteredInTime(): void
     {
         $count = intdiv(1_048_576, \strlen('{"token":["a",{}]},'));
-        $startedAt = hrtime(true);
 
-        $stored = (new Scrubber())->scrubBody('['.str_repeat('{"token":["a",{}]},', $count));
+        $stored = self::scrubBodyInLinearTime('[', '{"token":["a",{}]},', $count);
 
-        self::assertLessThan(5.0, (hrtime(true) - $startedAt) / 1e9);
         self::assertSame('['.str_repeat('{"token":"[filtered]"},', $count), $stored);
     }
 
     public function testMegabyteOfSecretsInBrokenJsonIsFilteredInTime(): void
     {
         $count = intdiv(1_048_576, \strlen('"x":"oops,"token":"abc",'));
-        $startedAt = hrtime(true);
 
-        $stored = (new Scrubber())->scrubBody('{'.str_repeat('"x":"oops,"token":"abc",', $count));
+        $stored = self::scrubBodyInLinearTime('{', '"x":"oops,"token":"abc",', $count);
 
-        self::assertLessThan(5.0, (hrtime(true) - $startedAt) / 1e9);
         self::assertTrue('{'.str_repeat('"x":"oops,"token":"[filtered]",', $count) === $stored, 'Only the tokens may change.');
     }
 
@@ -652,5 +647,40 @@ final class ScrubberTest extends TestCase
         self::assertSame('pay [card]', $frame['context_line']);
         self::assertSame(['after [iban]'], $frame['post_context']);
         self::assertSame(['password' => Scrubber::FILTERED, 'iban' => '[iban]'], $frame['vars']);
+    }
+
+    private static function scrubBodyInLinearTime(string $start, string $repeated, int $count, string $end = ''): string
+    {
+        $quarter = $start.str_repeat($repeated, intdiv($count, 4)).$end;
+        $whole = $start.str_repeat($repeated, $count).$end;
+
+        return self::resultInLinearTime(
+            static fn (): string => (new Scrubber())->scrubBody($quarter),
+            static fn (): string => (new Scrubber())->scrubBody($whole),
+        );
+    }
+
+    /**
+     * @template T
+     *
+     * @param \Closure(): T $quarter
+     * @param \Closure(): T $whole
+     *
+     * @return T
+     */
+    private static function resultInLinearTime(\Closure $quarter, \Closure $whole): mixed
+    {
+        $attempts = 0;
+        do {
+            $startedAt = hrtime(true);
+            $quarter();
+            $quarterEndedAt = hrtime(true);
+            $result = $whole();
+            $growth = (hrtime(true) - $quarterEndedAt) / ($quarterEndedAt - $startedAt);
+        } while ($growth >= 8.0 && ++$attempts < 3);
+
+        self::assertLessThan(8.0, $growth, 'Four times the input must not take eight times longer.');
+
+        return $result;
     }
 }
