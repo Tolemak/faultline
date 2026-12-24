@@ -8,6 +8,11 @@ Self-hosted error tracker for my own apps. It speaks the Sentry protocol, so app
 
 Live demo (read-only, one-click login): [faultline-demo.tolemak.pl](https://faultline-demo.tolemak.pl/demo). It runs on the same small VPS as production, within the memory limits from [Demo instance](#demo-instance).
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/issue-dark-en.webp">
+  <img alt="Demo issue page: exception, event counts, tags, stack frame and request" src="docs/images/issue-light-en.webp">
+</picture>
+
 ## Docs
 
 | File | What |

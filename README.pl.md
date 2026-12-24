@@ -8,6 +8,11 @@ Własny tracker błędów dla moich aplikacji. Rozumie protokół Sentry, więc 
 
 Demo na żywo (tylko do odczytu, logowanie jednym kliknięciem): [faultline-demo.tolemak.pl](https://faultline-demo.tolemak.pl/demo). Działa na tym samym małym VPS co produkcja, w limitach pamięci z sekcji [Instancja demo](#instancja-demo).
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/issue-dark-pl.webp">
+  <img alt="Zgłoszenie w demo: wyjątek, liczniki, tagi, ramka stosu i żądanie" src="docs/images/issue-light-pl.webp">
+</picture>
+
 ## Dokumentacja
 
 | Plik | Co |
