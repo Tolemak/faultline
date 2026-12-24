@@ -6,24 +6,19 @@ namespace App\Processing;
 
 final class Checksum
 {
+    private const array DOUBLED_DIGITS = [0, 2, 4, 6, 8, 1, 3, 5, 7, 9];
+
     public static function luhn(string $candidate): bool
     {
-        $digits = preg_replace('/\D/', '', $candidate) ?? '';
+        $digits = ctype_digit($candidate) ? $candidate : preg_replace('/\D/', '', $candidate) ?? '';
         $length = \strlen($digits);
         if ($length < 13 || $length > 19) {
             return false;
         }
 
-        $sum = 0;
-        for ($i = 0; $i < $length; ++$i) {
-            $digit = (int) $digits[$length - 1 - $i];
-            if (1 === $i % 2) {
-                $digit *= 2;
-                if ($digit > 9) {
-                    $digit -= 9;
-                }
-            }
-            $sum += $digit;
+        $sum = 1 === $length % 2 ? (int) $digits[0] : 0;
+        for ($i = $length % 2; $i < $length; $i += 2) {
+            $sum += self::DOUBLED_DIGITS[(int) $digits[$i]] + (int) $digits[$i + 1];
         }
 
         return 0 === $sum % 10;
