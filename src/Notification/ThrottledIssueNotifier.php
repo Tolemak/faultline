@@ -40,18 +40,23 @@ final readonly class ThrottledIssueNotifier implements IssueNotifierInterface
         }
 
         $now = $this->clock->now();
-        $last = $issue->getLastNotifiedAt();
 
-        if (null !== $last && $now->getTimestamp() - $last->getTimestamp() < self::INTERVAL_SECONDS) {
+        if (!$this->issues->claimNotification($issue, $now, $now->modify(\sprintf('-%d seconds', self::INTERVAL_SECONDS)))) {
             return true;
         }
 
-        if (!$this->inner->send($issue, $change)) {
-            return false;
+        $sent = false;
+
+        try {
+            $sent = $this->inner->send($issue, $change);
+        } finally {
+            if ($sent) {
+                $issue->markNotified($now);
+            } else {
+                $this->issues->releaseNotification($issue, $now);
+            }
         }
 
-        $this->issues->markNotified($issue, $now);
-
-        return true;
+        return $sent;
     }
 }
