@@ -30,7 +30,8 @@ final class ThrottledIssueNotifierTest extends TestCase
         $client = new MockHttpClient();
         $clock = new MockClock('2026-09-27 10:00:00');
         $issues = $this->createMock(IssueRepository::class);
-        $issues->expects(self::exactly(3))->method('markNotified')->willReturnCallback(static fn (Issue $issue, \DateTimeImmutable $at) => $issue->markNotified($at));
+        $issues->expects(self::exactly(4))->method('claimNotification')->willReturnCallback(static fn (Issue $issue, \DateTimeImmutable $at, \DateTimeImmutable $notSince): bool => null === $issue->getLastNotifiedAt() || $issue->getLastNotifiedAt() <= $notSince);
+        $issues->expects(self::never())->method('releaseNotification');
         $bus = $this->createMock(MessageBusInterface::class);
         $bus->expects(self::never())->method('dispatch');
         $notifier = new ThrottledIssueNotifier($this->telegram($client), $issues, $clock, $bus);
@@ -56,7 +57,8 @@ final class ThrottledIssueNotifierTest extends TestCase
         ]);
         $clock = new MockClock('2026-09-27 10:00:00');
         $issues = $this->createMock(IssueRepository::class);
-        $issues->expects(self::once())->method('markNotified')->willReturnCallback(static fn (Issue $issue, \DateTimeImmutable $at) => $issue->markNotified($at));
+        $issues->expects(self::exactly(2))->method('claimNotification')->willReturn(true);
+        $issues->expects(self::once())->method('releaseNotification');
         $bus = $this->createMock(MessageBusInterface::class);
         $bus->expects(self::once())->method('dispatch')
             ->with(new RetryNotification(0, IssueChange::New), [new DelayStamp(ThrottledIssueNotifier::RETRY_DELAY_MS)])
@@ -79,6 +81,7 @@ final class ThrottledIssueNotifierTest extends TestCase
     {
         $issues = $this->createStub(IssueRepository::class);
         $issues->method('find')->willReturn($this->issue());
+        $issues->method('claimNotification')->willReturn(true);
         $client = new MockHttpClient(new MockResponse('{"ok":false}', ['http_code' => 500]));
         $notifier = new ThrottledIssueNotifier($this->telegram($client), $issues, new MockClock(), $this->createStub(MessageBusInterface::class));
 

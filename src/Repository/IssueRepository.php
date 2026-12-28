@@ -36,18 +36,34 @@ class IssueRepository extends ServiceEntityRepository
         );
     }
 
-    public function markNotified(Issue $issue, \DateTimeImmutable $at): void
+    public function claimNotification(Issue $issue, \DateTimeImmutable $at, \DateTimeImmutable $notSince): bool
     {
-        $this->createQueryBuilder('i')
+        $claimed = $this->createQueryBuilder('i')
             ->update()
             ->set('i.lastNotifiedAt', ':at')
             ->where('i = :issue')
+            ->andWhere('i.lastNotifiedAt IS NULL OR i.lastNotifiedAt <= :notSince')
             ->setParameter('at', $at, Types::DATETIME_IMMUTABLE)
+            ->setParameter('notSince', $notSince, Types::DATETIME_IMMUTABLE)
             ->setParameter('issue', $issue)
             ->getQuery()
             ->execute();
 
-        $issue->markNotified($at);
+        return 1 === $claimed;
+    }
+
+    public function releaseNotification(Issue $issue, \DateTimeImmutable $claimedAt): void
+    {
+        $this->createQueryBuilder('i')
+            ->update()
+            ->set('i.lastNotifiedAt', ':previous')
+            ->where('i = :issue')
+            ->andWhere('i.lastNotifiedAt = :claimedAt')
+            ->setParameter('previous', $issue->getLastNotifiedAt(), Types::DATETIME_IMMUTABLE)
+            ->setParameter('claimedAt', $claimedAt, Types::DATETIME_IMMUTABLE)
+            ->setParameter('issue', $issue)
+            ->getQuery()
+            ->execute();
     }
 
     /**
