@@ -56,10 +56,9 @@ class IssueRepository extends ServiceEntityRepository
     {
         $this->createQueryBuilder('i')
             ->update()
-            ->set('i.lastNotifiedAt', ':previous')
+            ->set('i.lastNotifiedAt', 'NULL')
             ->where('i = :issue')
             ->andWhere('i.lastNotifiedAt = :claimedAt')
-            ->setParameter('previous', $issue->getLastNotifiedAt(), Types::DATETIME_IMMUTABLE)
             ->setParameter('claimedAt', $claimedAt, Types::DATETIME_IMMUTABLE)
             ->setParameter('issue', $issue)
             ->getQuery()

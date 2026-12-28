@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Tests\Functional\Processing;
 
 use App\Entity\Issue;
+use App\Message\RetryNotification;
 use App\Notification\IssueChange;
+use App\Notification\RetryNotificationHandler;
 use App\Notification\TelegramNotifier;
 use App\Notification\ThrottledIssueNotifier;
 use App\Repository\IssueRepository;
@@ -80,14 +82,37 @@ final class NotificationClaimTest extends KernelTestCase
             new MockResponse('{"ok":true}'),
         ]);
         $notifier = $this->notifier($client);
-        $start = $this->clock->now();
 
         self::assertTrue($notifier->deliver($this->seenByFirstWorker, IssueChange::New));
         $this->clock->modify('+2 hours');
         self::assertFalse($notifier->deliver($this->seenByFirstWorker, IssueChange::Regression));
-        self::assertEquals($start, $this->load()->getLastNotifiedAt());
+        self::assertNull($this->load()->getLastNotifiedAt());
         self::assertTrue($notifier->deliver($this->seenByFirstWorker, IssueChange::Regression));
         self::assertSame(3, $client->getRequestsCount());
+    }
+
+    public function testRetryDeliversAfterTwoWorkersFailedOneAfterAnother(): void
+    {
+        $loadedDuringClaim = null;
+        $first = $this->notifier(new MockHttpClient(function () use (&$loadedDuringClaim): MockResponse {
+            $loadedDuringClaim = $this->load();
+
+            return new MockResponse('{"ok":false}', ['http_code' => 500]);
+        }));
+        $second = $this->notifier(new MockHttpClient(new MockResponse('{"ok":false}', ['http_code' => 500])));
+
+        self::assertFalse($first->deliver($this->seenByFirstWorker, IssueChange::New));
+        self::assertInstanceOf(Issue::class, $loadedDuringClaim);
+        self::assertNotNull($loadedDuringClaim->getLastNotifiedAt());
+        self::assertFalse($second->deliver($loadedDuringClaim, IssueChange::Regression));
+
+        $this->clock->modify('+1 minute');
+        $client = new MockHttpClient();
+        $retry = new RetryNotificationHandler($this->notifier($client), $this->issues);
+        $retry(new RetryNotification($this->load()->getId() ?? 0, IssueChange::New));
+
+        self::assertSame(1, $client->getRequestsCount());
+        self::assertEquals($this->clock->now(), $this->load()->getLastNotifiedAt());
     }
 
     private function load(): Issue
