@@ -67,8 +67,7 @@ final readonly class CheckMonitorsHandler
                 $recorded[] = $this->incidents->timedOut($run, $at);
             }
 
-            $monitor->skipUnwatched($watchedSince);
-            $expectedAt = $monitor->takeMissed($at);
+            $expectedAt = $monitor->takeMissed($at, $watchedSince);
             if (null !== $expectedAt) {
                 $recorded[] = $this->incidents->missed($monitor, $expectedAt, $at);
             }

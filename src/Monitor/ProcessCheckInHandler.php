@@ -30,10 +30,10 @@ final readonly class ProcessCheckInHandler
             return;
         }
 
-        $recorded = $this->recorder->record($project, $message->checkIn, $message->receivedAt);
-
-        if (null !== $recorded && null !== $recorded->change) {
-            $this->notifier->notify($recorded->issue, $recorded->change);
+        foreach ($this->recorder->record($project, $message->checkIn, $message->receivedAt) as $recorded) {
+            if (null !== $recorded->change) {
+                $this->notifier->notify($recorded->issue, $recorded->change);
+            }
         }
     }
 }

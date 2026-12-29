@@ -29,25 +29,19 @@ class MonitorRepository extends ServiceEntityRepository
     }
 
     /**
-     * Workers that meet a new monitor at the same time queue on its project, so only one of them creates it.
+     * Workers that meet a new monitor at the same time queue on its project, so only one of them creates it
+     * and the project never gets more monitors than allowed. Returns null when there is no room for a new one.
      */
-    public function lockOrCreate(Project $project, string $slug, string $environment, \DateTimeImmutable $at): Monitor
+    public function lockOrCreate(Project $project, string $slug, string $environment, \DateTimeImmutable $at): ?Monitor
     {
-        $criteria = ['project' => $project, 'slug' => $slug, 'environment' => $environment];
-
-        $id = $this->findOneBy($criteria)?->getId();
-        if (null === $id) {
-            $this->getEntityManager()->lock($project, LockMode::PESSIMISTIC_WRITE);
-            $id = $this->findOneBy($criteria)?->getId();
+        $monitor = $this->lockKnown($project, $slug, $environment);
+        if (null !== $monitor) {
+            return $monitor;
         }
 
-        $monitor = null === $id ? null : $this->lock($id);
-        if (null === $monitor) {
-            $monitor = new Monitor($project, $slug, $environment, $at);
-            $this->getEntityManager()->persist($monitor);
-        }
+        $this->getEntityManager()->lock($project, LockMode::PESSIMISTIC_WRITE);
 
-        return $monitor;
+        return $this->lockKnown($project, $slug, $environment) ?? $this->create($project, $slug, $environment, $at);
     }
 
     /**
@@ -74,7 +68,7 @@ class MonitorRepository extends ServiceEntityRepository
     /**
      * @return list<Monitor>
      */
-    public function findForListing(Project $project): array
+    public function findForListing(Project $project, int $limit, int $offset): array
     {
         return $this->createQueryBuilder('m')
             ->addSelect('CASE WHEN m.state IN (:calm) THEN 1 ELSE 0 END AS HIDDEN calm')
@@ -84,7 +78,28 @@ class MonitorRepository extends ServiceEntityRepository
             ->addOrderBy('m.environment', 'ASC')
             ->setParameter('project', $project)
             ->setParameter('calm', [MonitorState::Waiting, MonitorState::Ok])
+            ->setFirstResult($offset)
+            ->setMaxResults($limit)
             ->getQuery()
             ->getResult();
+    }
+
+    private function lockKnown(Project $project, string $slug, string $environment): ?Monitor
+    {
+        $id = $this->findOneBy(['project' => $project, 'slug' => $slug, 'environment' => $environment])?->getId();
+
+        return null === $id ? null : $this->lock($id);
+    }
+
+    private function create(Project $project, string $slug, string $environment, \DateTimeImmutable $at): ?Monitor
+    {
+        if ($this->count(['project' => $project]) >= Monitor::MAX_PER_PROJECT) {
+            return null;
+        }
+
+        $monitor = new Monitor($project, $slug, $environment, $at);
+        $this->getEntityManager()->persist($monitor);
+
+        return $monitor;
     }
 }

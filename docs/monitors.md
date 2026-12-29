@@ -36,7 +36,9 @@ Keep `messenger:consume async` running: the worker both stores the check-ins and
 | Margin | `checkin_margin`, 1 to 40,320 minutes, 1 by default |
 | Maximum run time | `max_runtime`, 1 to 40,320 minutes, 30 by default |
 
-A check-in without `monitor_config` keeps the known schedule. A monitor that never got a schedule reports only errors and runs over the maximum time. `failure_issue_threshold` and `recovery_threshold` are ignored: the first failure opens the issue and the first good run resolves it.
+A project holds at most 500 monitors, counting each environment separately. Above that, check-ins of new monitors are dropped with a warning in the worker log and a note on the list, while the known ones work as before. The list shows 25 monitors per page, failing ones first.
+
+A check-in without `monitor_config` keeps the known schedule. The configuration sent last wins, even when several workers handle the check-ins in another order. A monitor that never got a schedule reports only errors and runs over the maximum time. `failure_issue_threshold` and `recovery_threshold` are ignored: the first failure opens the issue and the first good run resolves it.
 
 ## When an issue opens
 
@@ -48,7 +50,9 @@ A check-in without `monitor_config` keeps the known schedule. A monitor that nev
 
 A monitor has one issue. Later failures add events to it without another notification. The next check-in with the status `ok` resolves it, unless it is ignored; the late end of a run over its time does not. A failure after that reopens the issue as a regression, within the usual limit of one message per issue per hour.
 
-The worker checks the monitors every minute and waits 30 seconds more, so an issue opens up to about 2 minutes after the margin ends.
+The worker checks the monitors every minute and waits 30 seconds more, so an issue opens up to about 2 minutes after the margin ends. A check-in that comes after the margin but before that check still opens the issue as missed; with the status `ok` it also resolves it at once.
+
+A run over its time opens no issue when another run succeeded after that time was up.
 
 ## Clock changes
 
@@ -68,4 +72,4 @@ A check-in up to 10 seconds before the scheduled time counts as that run, becaus
 
 ## Retention
 
-`faultline:purge` deletes runs older than the project retention. It also deletes a monitor without a check-in for that long when it has been missed for the whole period or has no schedule. Monitors of rare jobs, for example yearly ones, stay.
+`faultline:purge` deletes runs older than the project retention, except unfinished ones that the worker may still report as over time. It also deletes a monitor without a check-in for that long when it has been missed for the whole period or has no schedule, once it has no unfinished run. Monitors of rare jobs, for example yearly ones, stay.

@@ -38,7 +38,7 @@ final readonly class CrontabSchedule implements Schedule
     {
         $timezone = new \DateTimeZone($this->timezone);
         $cron = new CronExpression($this->expression);
-        $next = $moment->setTimezone($timezone)->modify(\sprintf('+%d seconds', self::EARLY_SECONDS));
+        $next = $moment->setTimestamp($moment->getTimestamp() + self::EARLY_SECONDS)->setTimezone($timezone);
 
         do {
             $next = \DateTimeImmutable::createFromInterface($cron->getNextRunDate($next, timeZone: $this->timezone));

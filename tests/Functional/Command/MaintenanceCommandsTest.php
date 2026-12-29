@@ -16,6 +16,7 @@ use App\Monitor\CheckIn;
 use App\Monitor\CheckInRecorder;
 use App\Monitor\IntervalSchedule;
 use App\Monitor\MonitorConfig;
+use App\Repository\MonitorWatchRepository;
 use App\Repository\ProjectRepository;
 use App\Tests\Support\EventSeeder;
 use App\Tests\Support\ProjectFixtures;
@@ -93,6 +94,36 @@ final class MaintenanceCommandsTest extends KernelTestCase
         $entityManager->clear();
         self::assertSame(['active', 'lately-missed', 'monthly'], array_map(static fn (Monitor $monitor): string => $monitor->getSlug(), $monitors->findBy([], ['slug' => 'ASC'])));
         self::assertSame(1, $entityManager->getRepository(MonitorRun::class)->count([]));
+    }
+
+    public function testKeepsAnOpenRunUntilItsTimeoutIsSettled(): void
+    {
+        self::bootKernel();
+        $container = self::getContainer();
+        $project = self::createProject($container);
+        $project->setRetentionDays(1);
+        $container->get(ProjectRepository::class)->save($project);
+        $container->get(MonitorWatchRepository::class)->claimTick(new \DateTimeImmutable('-3 days'));
+        $recorder = $container->get(CheckInRecorder::class);
+        $twoDays = new MonitorConfig(new IntervalSchedule(1, IntervalUnit::Hour), 1, 2 * 24 * 60);
+
+        $recorder->record($project, new CheckIn(str_repeat('1', 32), 'before-the-watch', 'production', CheckInStatus::InProgress), new \DateTimeImmutable('-4 days'));
+        $recorder->record($project, new CheckIn(str_repeat('2', 32), 'finished', 'production', CheckInStatus::Ok), new \DateTimeImmutable('-36 hours'));
+        $recorder->record($project, new CheckIn(str_repeat('3', 32), 'long-job', 'production', CheckInStatus::InProgress, config: $twoDays), new \DateTimeImmutable('-36 hours'));
+        $recorder->record($project, new CheckIn(str_repeat('4', 32), 'not-settled-yet', 'production', CheckInStatus::InProgress), new \DateTimeImmutable('-36 hours'));
+
+        $entityManager = $container->get(EntityManagerInterface::class);
+        $monitors = $entityManager->getRepository(Monitor::class);
+        $monitors->findOneBy(['slug' => 'long-job'])?->changeState(MonitorState::Missed, new \DateTimeImmutable('-34 hours'));
+        $entityManager->flush();
+
+        $tester = new CommandTester((new Application(self::$kernel ?? throw new \LogicException()))->find('faultline:purge'));
+        $tester->execute([]);
+
+        $tester->assertCommandIsSuccessful();
+        $entityManager->clear();
+        self::assertSame(['long-job', 'not-settled-yet'], array_map(static fn (Monitor $monitor): string => $monitor->getSlug(), $monitors->findBy([], ['slug' => 'ASC'])));
+        self::assertSame(2, $entityManager->getRepository(MonitorRun::class)->count([]));
     }
 
     public function testRotatesProjectKeys(): void

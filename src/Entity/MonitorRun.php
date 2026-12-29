@@ -73,6 +73,16 @@ class MonitorRun
         return CheckInStatus::InProgress === $this->status;
     }
 
+    /**
+     * A run that went over its time before a newer success says nothing about the current state.
+     */
+    public function isTimeoutOutdated(): bool
+    {
+        $lastSuccessAt = $this->monitor->getLastSuccessAt();
+
+        return null !== $lastSuccessAt && $this->timesOutAt < $lastSuccessAt;
+    }
+
     public function report(CheckInStatus $status, \DateTimeImmutable $at): void
     {
         $this->status = CheckInStatus::Ok === $status && $at > $this->timesOutAt ? CheckInStatus::Timeout : $status;

@@ -36,7 +36,9 @@ Proces `messenger:consume async` musi działać: worker zapisuje check-iny i szu
 | Margines | `checkin_margin`, od 1 do 40 320 minut, domyślnie 1 |
 | Maksymalny czas działania | `max_runtime`, od 1 do 40 320 minut, domyślnie 30 |
 
-Check-in bez `monitor_config` zostawia znany harmonogram. Monitor, który nigdy nie dostał harmonogramu, zgłasza tylko błędy i przekroczenia czasu. `failure_issue_threshold` i `recovery_threshold` są pomijane: pierwsza awaria otwiera problem, a pierwsze udane uruchomienie go rozwiązuje.
+Projekt mieści najwyżej 500 monitorów, przy czym każde środowisko liczy się osobno. Powyżej limitu check-iny nowych monitorów są odrzucane, o czym mówi ostrzeżenie w logu workera i uwaga na liście, a znane monitory działają jak dotąd. Lista pokazuje 25 monitorów na stronie, najpierw te z awarią.
+
+Check-in bez `monitor_config` zostawia znany harmonogram. Obowiązuje konfiguracja wysłana jako ostatnia, nawet gdy kilka workerów obsłuży check-iny w innej kolejności. Monitor, który nigdy nie dostał harmonogramu, zgłasza tylko błędy i przekroczenia czasu. `failure_issue_threshold` i `recovery_threshold` są pomijane: pierwsza awaria otwiera problem, a pierwsze udane uruchomienie go rozwiązuje.
 
 ## Kiedy powstaje problem
 
@@ -48,7 +50,9 @@ Check-in bez `monitor_config` zostawia znany harmonogram. Monitor, który nigdy 
 
 Monitor ma jeden problem. Kolejne awarie dodają do niego zdarzenia bez nowego powiadomienia. Następny check-in ze statusem `ok` go rozwiązuje, chyba że problem jest ignorowany; spóźniony koniec zbyt długiego uruchomienia tego nie robi. Późniejsza awaria otwiera problem ponownie jako regresję, w ramach zwykłego limitu jednej wiadomości na problem na godzinę.
 
-Worker sprawdza monitory co minutę i czeka jeszcze 30 sekund, więc problem powstaje do około 2 minut po upływie marginesu.
+Worker sprawdza monitory co minutę i czeka jeszcze 30 sekund, więc problem powstaje do około 2 minut po upływie marginesu. Check-in, który przyjdzie po marginesie, ale przed tym sprawdzeniem, też otwiera problem braku check-inu; ze statusem `ok` od razu go rozwiązuje.
+
+Uruchomienie ponad limit czasu nie otwiera problemu, jeśli po upływie tego limitu inne uruchomienie skończyło się dobrze.
 
 ## Zmiana czasu
 
@@ -68,4 +72,4 @@ Check-in do 10 sekund przed planowaną godziną liczy się jako to uruchomienie,
 
 ## Retencja
 
-`faultline:purge` usuwa uruchomienia starsze niż retencja projektu. Usuwa też monitor, który przez ten czas nie dostał check-inu, jeśli przez cały okres miał stan braku check-inu albo nie ma harmonogramu. Monitory rzadkich zadań, na przykład corocznych, zostają.
+`faultline:purge` usuwa uruchomienia starsze niż retencja projektu, oprócz niezakończonych, które worker może jeszcze zgłosić jako zbyt długie. Usuwa też monitor, który przez ten czas nie dostał check-inu, jeśli przez cały okres miał stan braku check-inu albo nie ma harmonogramu, gdy nie ma już niezakończonego uruchomienia. Monitory rzadkich zadań, na przykład corocznych, zostają.

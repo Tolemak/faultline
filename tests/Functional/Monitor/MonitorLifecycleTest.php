@@ -24,6 +24,7 @@ use App\Monitor\ProcessCheckInHandler;
 use App\Notification\IssueChange;
 use App\Notification\IssueNotifierInterface;
 use App\Repository\MonitorWatchRepository;
+use App\Tests\Support\MonitorFixtures;
 use App\Tests\Support\NotifierSpy;
 use App\Tests\Support\ProjectFixtures;
 use Doctrine\ORM\EntityManagerInterface;
@@ -31,6 +32,7 @@ use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 
 final class MonitorLifecycleTest extends KernelTestCase
 {
+    use MonitorFixtures;
     use ProjectFixtures;
 
     private const string DAY = '2026-06-01 ';
@@ -49,6 +51,124 @@ final class MonitorLifecycleTest extends KernelTestCase
         $this->entityManager = self::getContainer()->get(EntityManagerInterface::class);
         $this->hourly = new MonitorConfig(new CrontabSchedule('0 * * * *', 'UTC'), 5, 30);
         $this->watch('09:50', '09:59');
+    }
+
+    public function testALateCheckInStillReportsTheMissedOne(): void
+    {
+        $this->checkIn('a', CheckInStatus::Ok, '10:00');
+        $this->watch('10:00', '11:05');
+
+        $this->checkIn('b', CheckInStatus::Ok, '11:05:15');
+
+        self::assertSame('Missed check-in: nightly-backup', $this->issue()->getTitle());
+        self::assertStringContainsString('Expected at 2026-06-01 11:00:00 UTC', (string) $this->events()[0]->getMessage());
+        self::assertSame([IssueChange::New], $this->changes());
+        self::assertSame(IssueStatus::Resolved, $this->issue()->getStatus());
+        self::assertSame(MonitorState::Ok, $this->monitor()->getState());
+        self::assertEquals(new \DateTimeImmutable(self::DAY.'12:00'), $this->monitor()->getNextExpectedAt());
+
+        $this->watch('11:06', '11:30');
+        self::assertSame(1, $this->issue()->getEventCount());
+    }
+
+    public function testACheckInAtTheEndOfTheMarginIsOnTime(): void
+    {
+        $this->checkIn('a', CheckInStatus::Ok, '10:00');
+        $this->watch('10:00', '11:04');
+
+        $this->checkIn('b', CheckInStatus::Ok, '11:05');
+        $this->watch('11:05', '11:30');
+
+        self::assertSame([], $this->issues());
+    }
+
+    public function testAStartHandledAfterItsEndStillSetsTheSchedule(): void
+    {
+        $this->checkIn('a', CheckInStatus::Ok, '10:05', withConfig: false);
+        $this->checkIn('a', CheckInStatus::InProgress, '10:00');
+
+        self::assertEquals($this->hourly->schedule, $this->monitor()->getSchedule());
+        self::assertSame(5, $this->monitor()->getMarginMinutes());
+        self::assertEquals(new \DateTimeImmutable(self::DAY.'10:05'), $this->monitor()->getLastCheckInAt());
+        self::assertEquals(new \DateTimeImmutable(self::DAY.'11:00'), $this->monitor()->getNextExpectedAt());
+    }
+
+    public function testAnOldConfigurationDoesNotReplaceANewerOne(): void
+    {
+        $newer = $this->hourly->schedule;
+        $this->checkIn('b', CheckInStatus::Ok, '10:05');
+
+        $this->hourly = new MonitorConfig(new IntervalSchedule(10, IntervalUnit::Minute));
+        $this->checkIn('a', CheckInStatus::Ok, '10:00');
+
+        self::assertEquals($newer, $this->monitor()->getSchedule());
+        self::assertSame(5, $this->monitor()->getMarginMinutes());
+    }
+
+    public function testAnOldCheckInWithTheSameScheduleDoesNotRepeatTheAlarm(): void
+    {
+        $this->checkIn('a', CheckInStatus::Ok, '10:00');
+        $this->checkIn('c', CheckInStatus::Ok, '10:05', withConfig: false);
+        $this->watch('10:05', '11:10');
+        self::assertSame(1, $this->issue()->getEventCount());
+
+        $this->checkIn('b', CheckInStatus::Ok, '10:02');
+        $this->watch('11:11', '11:20');
+
+        self::assertSame(1, $this->issue()->getEventCount());
+        self::assertEquals(new \DateTimeImmutable(self::DAY.'12:00'), $this->monitor()->getNextExpectedAt());
+    }
+
+    public function testARunOverItsTimeBeforeANewerSuccessGivesNoAlarm(): void
+    {
+        $this->checkIn('a', CheckInStatus::InProgress, '10:00');
+        $this->watch('10:00', '10:30');
+        $this->checkIn('b', CheckInStatus::Ok, '10:30:20');
+
+        $this->watch('10:31', '10:40');
+
+        self::assertSame(MonitorState::Ok, $this->monitor()->getState());
+        self::assertSame([], $this->issues());
+    }
+
+    public function testTheLateEndOfARunBeforeANewerSuccessGivesNoAlarm(): void
+    {
+        $this->checkIn('a', CheckInStatus::InProgress, '10:00');
+        $this->checkIn('b', CheckInStatus::Ok, '10:30:10');
+        $this->checkIn('a', CheckInStatus::Ok, '10:30:20');
+
+        self::assertSame(MonitorState::Ok, $this->monitor()->getState());
+        self::assertSame([], $this->issues());
+    }
+
+    public function testARunOverItsTimeAfterTheLastSuccessGivesAnAlarm(): void
+    {
+        $this->checkIn('a', CheckInStatus::InProgress, '10:00');
+        $this->watch('10:00', '10:20');
+        $this->checkIn('b', CheckInStatus::Ok, '10:20');
+
+        $this->watch('10:21', '10:40');
+
+        self::assertSame(MonitorState::Timeout, $this->monitor()->getState());
+        self::assertSame('Run over its maximum time: nightly-backup', $this->issue()->getTitle());
+    }
+
+    public function testAFullProjectAcceptsOnlyKnownMonitors(): void
+    {
+        $monitors = $this->entityManager->getRepository(Monitor::class);
+        $this->checkIn('a', CheckInStatus::Ok, '10:00');
+        self::fillMonitors(self::getContainer(), $this->project, Monitor::MAX_PER_PROJECT - 1);
+
+        $this->checkIn('b', CheckInStatus::Error, '10:01', environment: 'staging');
+        self::assertSame(Monitor::MAX_PER_PROJECT, $monitors->count(['project' => $this->project]));
+        self::assertSame([], $this->issues());
+
+        $this->checkIn('c', CheckInStatus::Error, '10:02');
+        self::assertCount(1, $this->issues());
+
+        $this->project = self::createProject(self::getContainer(), 'Other');
+        $this->checkIn('d', CheckInStatus::Ok, '10:03');
+        self::assertSame(1, $monitors->count(['project' => $this->project]));
     }
 
     public function testTheFirstCheckInCreatesAMonitor(): void

@@ -10,11 +10,15 @@
         <p class="muted">{{ 'monitors.subtitle'|trans }}</p>
     </div>
 
-    {% if overviews is empty %}
+    {% if page.full %}
+        <p class="muted">{{ 'monitors.limit_reached'|trans({limit: page.total}) }}</p>
+    {% endif %}
+
+    {% if page.overviews is empty %}
         <p class="empty">{{ 'monitors.empty'|trans }}</p>
     {% else %}
         <ul class="monitors">
-            {% for overview in overviews %}
+            {% for overview in page.overviews %}
                 {% set monitor = overview.monitor %}
                 {% set schedule = monitor.schedule %}
                 <li class="monitor monitor--{{ monitor.state.value }}">
@@ -47,9 +51,21 @@
                 </li>
             {% endfor %}
         </ul>
+
+        {% if page.pages > 1 %}
+            <nav class="pager" aria-label="{{ 'monitors.pages'|trans }}">
+                {% if page.page > 1 %}
+                    <a href="{{ path('app_monitors', {slug: project.slug, page: page.page - 1}) }}" rel="prev">{{ 'pager.previous'|trans }}</a>
+                {% endif %}
+                <span>{{ 'pager.position'|trans({page: page.page, pages: page.pages}) }}</span>
+                {% if page.page < page.pages %}
+                    <a href="{{ path('app_monitors', {slug: project.slug, page: page.page + 1}) }}" rel="next">{{ 'pager.next'|trans }}</a>
+                {% endif %}
+            </nav>
+        {% endif %}
     {% endif %}
 {% endblock %}
 
 {% block bar %}
-    <tolemak-field label="{{ 'bar.monitors'|trans }}">{{ overviews|length }}</tolemak-field>
+    <tolemak-field label="{{ 'bar.monitors'|trans }}">{{ page.total }}</tolemak-field>
 {% endblock %}

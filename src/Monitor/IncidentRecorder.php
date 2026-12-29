@@ -42,6 +42,10 @@ final readonly class IncidentRecorder
 
     public function timedOut(MonitorRun $run, \DateTimeImmutable $at): ?RecordedEvent
     {
+        if ($run->isTimeoutOutdated()) {
+            return null;
+        }
+
         $monitor = $run->getMonitor();
 
         return $this->record($monitor, MonitorState::Timeout, $at, \sprintf(

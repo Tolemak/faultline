@@ -26,6 +26,7 @@ final class CrontabScheduleTest extends TestCase
         yield 'fixed time repeated in New York' => ['30 1 * * *', 'America/New_York', '2026-11-01 00:00', ['2026-11-01 05:30', '2026-11-02 06:30']];
         yield 'every hour in autumn' => ['0 * * * *', 'Europe/Warsaw', '2026-10-24 23:30', ['2026-10-25 00:00', '2026-10-25 01:00', '2026-10-25 02:00']];
         yield 'every half an hour in autumn' => ['*/30 * * * *', 'Europe/Warsaw', '2026-10-25 00:10', ['2026-10-25 00:30', '2026-10-25 01:00', '2026-10-25 01:30', '2026-10-25 02:00']];
+        yield 'a few seconds before the repeated hour' => ['*/30 * * * *', 'Europe/Warsaw', '2026-10-25 00:59:55', ['2026-10-25 01:30', '2026-10-25 02:00']];
         yield 'nickname' => ['@daily', 'UTC', '2026-03-10 12:00', ['2026-03-11 00:00']];
         yield 'leap day' => ['0 0 29 2 *', 'UTC', '2026-03-10 12:00', ['2028-02-29 00:00']];
     }

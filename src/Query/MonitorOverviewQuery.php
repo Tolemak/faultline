@@ -17,13 +17,23 @@ final readonly class MonitorOverviewQuery
     ) {
     }
 
+    public function forProject(Project $project, int $page): MonitorPage
+    {
+        $total = $this->monitors->count(['project' => $project]);
+        $pages = max(1, (int) ceil($total / MonitorPage::PER_PAGE));
+        $page = max(1, min($page, $pages));
+        $monitors = $this->monitors->findForListing($project, MonitorPage::PER_PAGE, ($page - 1) * MonitorPage::PER_PAGE);
+
+        return new MonitorPage($this->overviews($project, $monitors), $total, $page, $pages);
+    }
+
     /**
+     * @param list<Monitor> $monitors
+     *
      * @return list<MonitorOverview>
      */
-    public function forProject(Project $project): array
+    private function overviews(Project $project, array $monitors): array
     {
-        $monitors = $this->monitors->findForListing($project);
-
         $issues = [];
         $fingerprints = array_map(static fn (Monitor $monitor): string => $monitor->getFingerprint(), $monitors);
         foreach ($this->issues->findBy(['project' => $project, 'fingerprint' => $fingerprints]) as $issue) {

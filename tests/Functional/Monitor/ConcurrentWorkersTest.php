@@ -17,6 +17,7 @@ use App\Monitor\CheckInRecorder;
 use App\Monitor\CrontabSchedule;
 use App\Monitor\MonitorConfig;
 use App\Repository\MonitorWatchRepository;
+use App\Tests\Support\MonitorFixtures;
 use App\Tests\Support\ProjectFixtures;
 use DAMA\DoctrineTestBundle\PHPUnit\SkipDatabaseRollback;
 use Doctrine\DBAL\Connection;
@@ -30,6 +31,7 @@ use Symfony\Component\Process\Process;
 #[SkipDatabaseRollback]
 final class ConcurrentWorkersTest extends KernelTestCase
 {
+    use MonitorFixtures;
     use ProjectFixtures;
 
     private const int WORKERS = 2;
@@ -91,6 +93,22 @@ final class ConcurrentWorkersTest extends KernelTestCase
         self::assertSame(2, $this->entityManager->getRepository(MonitorRun::class)->count([]));
         self::assertSame(1, $this->stored(Issue::class));
         self::assertSame(2, $this->stored(Event::class));
+    }
+
+    public function testTwoWorkersDoNotExceedTheLimitOfMonitors(): void
+    {
+        self::fillMonitors(self::getContainer(), $this->project, Monitor::MAX_PER_PROJECT - 1);
+        $at = new \DateTimeImmutable('2026-06-01 03:00');
+        $projectId = self::projectId($this->project);
+
+        $notifications = $this->runWorkers('project', [
+            new ProcessCheckIn($projectId, new CheckIn(str_repeat('a', 32), 'first', 'production', CheckInStatus::Error), $at),
+            new ProcessCheckIn($projectId, new CheckIn(str_repeat('b', 32), 'second', 'production', CheckInStatus::Error), $at),
+        ]);
+
+        self::assertSame(1, $notifications);
+        self::assertSame(Monitor::MAX_PER_PROJECT, $this->stored(Monitor::class));
+        self::assertSame(1, $this->stored(Issue::class));
     }
 
     /**

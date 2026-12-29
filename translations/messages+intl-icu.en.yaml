@@ -83,6 +83,8 @@ monitors:
     title: Monitors
     subtitle: Scheduled jobs that report through Sentry check-ins. A job that stays silent opens an issue.
     empty: No monitors yet. A monitor appears after the first check-in sent by the SDK.
+    limit_reached: 'This project has reached the limit of {limit} monitors. Check-ins of new ones are dropped.'
+    pages: Pages
     schedule: Schedule
     no_schedule: Not set
     margin: Margin
@@ -105,6 +107,8 @@ monitors:
 pager:
     newer: Newer
     older: Older
+    previous: Previous
+    next: Next
     position: 'Page {page} of {pages}'
 issue:
     resolve: Resolve

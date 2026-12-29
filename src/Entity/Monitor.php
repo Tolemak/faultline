@@ -20,6 +20,7 @@ class Monitor
     public const int SLUG_LENGTH = 100;
     public const int ENVIRONMENT_LENGTH = 64;
     public const string DEFAULT_ENVIRONMENT = 'production';
+    public const int MAX_PER_PROJECT = 500;
 
     #[ORM\Id]
     #[ORM\GeneratedValue]
@@ -59,6 +60,12 @@ class Monitor
 
     #[ORM\Column(nullable: true)]
     private ?\DateTimeImmutable $nextExpectedAt = null;
+
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $lastSuccessAt = null;
+
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $configuredAt = null;
 
     public function __construct(Project $project, string $slug, string $environment, \DateTimeImmutable $createdAt)
     {
@@ -129,42 +136,42 @@ class Monitor
         return hash('sha256', \sprintf('monitor:%s:%s', $this->environment, $this->slug));
     }
 
+    public function getLastSuccessAt(): ?\DateTimeImmutable
+    {
+        return $this->lastSuccessAt;
+    }
+
     /**
      * Returns false for a check-in older than the last one, which says nothing about the current state.
      */
     public function checkIn(\DateTimeImmutable $at, ?MonitorConfig $config, \DateTimeImmutable $watchedSince): bool
     {
-        if ($at < $this->lastCheckInAt) {
-            return false;
+        $isLatest = $at >= $this->lastCheckInAt;
+        $isRescheduled = null !== $config && $this->configure($config, $at);
+
+        if ($isLatest) {
+            $this->lastCheckInAt = $at;
+        }
+        if ($isLatest || $isRescheduled) {
+            $this->nextExpectedAt = $this->getSchedule()?->nextAfter(max($this->lastCheckInAt, $watchedSince));
         }
 
-        if (null !== $config) {
-            $this->schedule = $config->schedule->toArray();
-            $this->marginMinutes = $config->marginMinutes;
-            $this->maxRuntimeMinutes = $config->maxRuntimeMinutes;
-        }
-
-        $this->lastCheckInAt = $at;
-        $this->nextExpectedAt = $this->getSchedule()?->nextAfter(max($at, $watchedSince));
-
-        return true;
+        return $isLatest;
     }
 
-    /**
-     * Skips check-ins expected while nobody was watching, because they may have been lost.
-     */
-    public function skipUnwatched(\DateTimeImmutable $watchedSince): void
+    public function succeed(\DateTimeImmutable $at): void
     {
-        if (null !== $this->nextExpectedAt && $this->nextExpectedAt < $watchedSince) {
-            $this->nextExpectedAt = $this->getSchedule()?->nextAfter($watchedSince);
-        }
+        $this->lastSuccessAt = max($this->lastSuccessAt ?? $at, $at);
     }
 
     /**
      * Returns the time of a check-in that has not come within the margin and starts to expect the next one.
+     * Check-ins expected while nobody was watching are skipped, because they may have been lost.
      */
-    public function takeMissed(\DateTimeImmutable $at): ?\DateTimeImmutable
+    public function takeMissed(\DateTimeImmutable $at, \DateTimeImmutable $watchedSince): ?\DateTimeImmutable
     {
+        $this->skipUnwatched($watchedSince);
+
         $expectedAt = $this->nextExpectedAt;
         $latest = $at->modify(\sprintf('-%d minutes', $this->marginMinutes));
         if (null === $expectedAt || $expectedAt > $latest) {
@@ -181,6 +188,31 @@ class Monitor
         if ($state !== $this->state) {
             $this->state = $state;
             $this->stateSince = $at;
+        }
+    }
+
+    /**
+     * Keeps the newest configuration whatever the order of check-ins. Returns whether the schedule has changed.
+     */
+    private function configure(MonitorConfig $config, \DateTimeImmutable $at): bool
+    {
+        if (null !== $this->configuredAt && $at < $this->configuredAt) {
+            return false;
+        }
+
+        $previous = $this->getSchedule()?->describe();
+        $this->schedule = $config->schedule->toArray();
+        $this->marginMinutes = $config->marginMinutes;
+        $this->maxRuntimeMinutes = $config->maxRuntimeMinutes;
+        $this->configuredAt = $at;
+
+        return $config->schedule->describe() !== $previous;
+    }
+
+    private function skipUnwatched(\DateTimeImmutable $watchedSince): void
+    {
+        if (null !== $this->nextExpectedAt && $this->nextExpectedAt < $watchedSince) {
+            $this->nextExpectedAt = $this->getSchedule()?->nextAfter($watchedSince);
         }
     }
 }

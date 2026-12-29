@@ -28,6 +28,8 @@ final class Version20261229120000 extends AbstractMigration
               state_since TIMESTAMP(0) WITHOUT TIME ZONE NOT NULL,
               last_check_in_at TIMESTAMP(0) WITHOUT TIME ZONE NOT NULL,
               next_expected_at TIMESTAMP(0) WITHOUT TIME ZONE DEFAULT NULL,
+              last_success_at TIMESTAMP(0) WITHOUT TIME ZONE DEFAULT NULL,
+              configured_at TIMESTAMP(0) WITHOUT TIME ZONE DEFAULT NULL,
               project_id INT NOT NULL,
               PRIMARY KEY (id)
             )
