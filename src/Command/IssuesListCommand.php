@@ -127,7 +127,7 @@ final class IssuesListCommand extends Command
         }
 
         try {
-            return new \DateTimeImmutable($value);
+            return (new \DateTimeImmutable($value))->setTimezone($now->getTimezone());
         } catch (\Exception) {
             return null;
         }

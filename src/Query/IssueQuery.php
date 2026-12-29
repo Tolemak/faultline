@@ -55,7 +55,7 @@ final readonly class IssueQuery
     {
         return [
             'environments' => $this->distinctEventValues($project, 'environment'),
-            'releases' => $this->distinctEventValues($project, 'release'),
+            'releases' => $this->distinctEventValues($project, 'release', newestFirst: true),
         ];
     }
 
@@ -132,16 +132,18 @@ final readonly class IssueQuery
     /**
      * @return list<string>
      */
-    private function distinctEventValues(Project $project, string $field): array
+    private function distinctEventValues(Project $project, string $field, bool $newestFirst = false): array
     {
         /** @var list<array{value: string}> $rows */
         $rows = $this->entityManager->createQueryBuilder()
-            ->select(\sprintf('DISTINCT e.%s AS value', $field))
+            ->select(\sprintf('e.%s AS value', $field))
             ->from(Event::class, 'e')
             ->where('e.project = :project')
             ->andWhere(\sprintf('e.%s IS NOT NULL', $field))
             ->setParameter('project', $project)
-            ->orderBy('value', 'ASC')
+            ->groupBy(\sprintf('e.%s', $field))
+            ->orderBy($newestFirst ? 'MAX(e.receivedAt)' : 'value', $newestFirst ? 'DESC' : 'ASC')
+            ->addOrderBy('value', 'ASC')
             ->setMaxResults(50)
             ->getQuery()
             ->getArrayResult();

@@ -65,9 +65,29 @@ final class NumberMasker
 
     private static function maskCardsInRuns(string $digits): string
     {
-        $runs = preg_split(self::RUN_BREAK, $digits, flags: \PREG_SPLIT_DELIM_CAPTURE);
+        $masked = '';
+        foreach (self::split(self::RUN_BREAK, $digits) as [$run, $break]) {
+            $masked .= self::maskCardsInRun($run).$break;
+        }
 
-        return false === $runs ? Scrubber::FILTERED : implode('', array_map(self::maskCardsInRun(...), $runs));
+        return $masked;
+    }
+
+    /**
+     * Yields every piece with the delimiter behind it. Unlike preg_split it builds no array, which for a
+     * megabyte of short groups would not fit in the worker memory.
+     *
+     * @return \Generator<int, array{string, string}>
+     */
+    private static function split(string $pattern, string $text): \Generator
+    {
+        $offset = 0;
+        while (1 === ($found = preg_match($pattern, $text, $match, \PREG_OFFSET_CAPTURE, $offset))) {
+            yield [substr($text, $offset, $match[0][1] - $offset), $match[0][0]];
+            $offset = $match[0][1] + \strlen($match[0][0]);
+        }
+
+        yield [false === $found ? Scrubber::FILTERED : substr($text, $offset), ''];
     }
 
     /**
@@ -100,26 +120,33 @@ final class NumberMasker
             return $run;
         }
 
-        $parts = preg_split(self::SEPARATOR, $run, flags: \PREG_SPLIT_DELIM_CAPTURE) ?: [$run];
-        $groups = preg_split(self::SEPARATOR, $decoded) ?: [];
-
+        $pieces = self::split(self::SEPARATOR, $run);
+        $parts = $groups = [];
         $masked = '';
         $maskedUntil = -1;
-        foreach (array_keys($groups) as $index) {
+        for ($index = 0, $read = 0;; ++$index) {
+            // A card cannot reach further, as every group of it holds at least one of its digits.
+            for (; $read <= $index + self::MAX_CARD_LENGTH && $pieces->valid(); ++$read, $pieces->next()) {
+                $parts[$read] = $pieces->current();
+                $groups[$read] = self::decode($parts[$read][0]);
+            }
+            if (!isset($parts[$index])) {
+                return $masked;
+            }
+
             $cardEnd = self::findCardEnd($groups, $index, $minOuterGroup);
             if (null !== $cardEnd) {
                 $masked .= $index > $maskedUntil ? self::CARD : '';
                 $maskedUntil = max($maskedUntil, $cardEnd);
             }
             if ($index > $maskedUntil) {
-                $masked .= $parts[2 * $index];
+                $masked .= $parts[$index][0];
             }
             if ($index >= $maskedUntil) {
-                $masked .= $parts[2 * $index + 1] ?? '';
+                $masked .= $parts[$index][1];
             }
+            unset($parts[$index], $groups[$index]);
         }
-
-        return $masked;
     }
 
     /**

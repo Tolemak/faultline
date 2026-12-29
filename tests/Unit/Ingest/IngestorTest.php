@@ -47,7 +47,7 @@ final class IngestorTest extends TestCase
         $this->clock = new MockClock('2026-01-01');
         $this->bus = $this->createMock(MessageBusInterface::class);
         $this->limiter = $this->createMock(RateLimiterFactoryInterface::class);
-        $json = new JsonDecoder(64);
+        $json = new JsonDecoder(64, 1000);
         $this->ingestor = new Ingestor(
             new BodyDecoder(1_048_576, self::INFLATED_LIMIT),
             $json,

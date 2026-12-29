@@ -92,6 +92,7 @@ final class IssuesListCommandTest extends KernelTestCase
         self::assertSame('2026-10-06T11:30:00+00:00', IssuesListCommand::parseSince('30m', $now)?->format(\DATE_ATOM));
         self::assertSame('2026-10-01T00:00:00+00:00', IssuesListCommand::parseSince('2026-10-01T00:00:00+00:00', $now)?->format(\DATE_ATOM));
         self::assertNull(IssuesListCommand::parseSince('not a date', $now));
+        self::assertSame('2026-10-01T09:00:00+00:00', IssuesListCommand::parseSince('2026-10-01T10:00:00+01:00', $now)?->format(\DATE_ATOM));
     }
 
     /**

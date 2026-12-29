@@ -9,6 +9,7 @@ use App\Message\ProcessEvent;
 use App\Project\ProjectManager;
 use App\Repository\ProjectRepository;
 use App\Tests\Support\ProjectFixtures;
+use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
@@ -286,6 +287,20 @@ final class IngestControllerTest extends WebTestCase
         $this->post('envelope', $this->envelope([], $items), ['HTTP_X_SENTRY_AUTH' => $this->auth()]);
 
         self::assertResponseStatusCodeSame(400);
+        self::assertSame([], $this->queued());
+    }
+
+    #[TestWith(['store'])]
+    #[TestWith(['envelope'])]
+    public function testRejectsEventsWithTooManyElements(string $endpoint): void
+    {
+        $event = ['extra' => ['rows' => array_fill(0, 20_000, ['a' => 0])]];
+        $body = 'store' === $endpoint ? json_encode($event, \JSON_THROW_ON_ERROR) : $this->envelope([], [['event', $event]]);
+
+        $this->post($endpoint, $body, ['HTTP_X_SENTRY_AUTH' => $this->auth()]);
+
+        self::assertResponseStatusCodeSame(400);
+        self::assertSame(['detail' => 'Too many JSON elements.'], $this->json());
         self::assertSame([], $this->queued());
     }
 

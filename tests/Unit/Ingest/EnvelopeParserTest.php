@@ -16,7 +16,7 @@ final class EnvelopeParserTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->parser = new EnvelopeParser(new JsonDecoder(16), 3);
+        $this->parser = new EnvelopeParser(new JsonDecoder(16, 1000), 3);
     }
 
     public function testParsesItemsWithAndWithoutLength(): void

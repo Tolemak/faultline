@@ -6,7 +6,7 @@
 
 Self-hosted error tracker for my own apps. It speaks the Sentry protocol, so apps keep the official Sentry SDKs and only point the DSN here. PHP 8.5, Symfony 8.2, PostgreSQL 18, Messenger.
 
-Live demo (read-only, one-click login): [faultline-demo.tolemak.pl](https://faultline-demo.tolemak.pl/demo). It runs on the same small VPS as production, within the memory limits from [Demo instance](#demo-instance).
+Live demo (read-only, one-click login): [faultline-demo.tolemak.pl](https://faultline-demo.tolemak.pl/demo). It runs on the same small VPS as production, within the memory limits from [Demo instance](docs/demo.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/issue-dark-en.webp">
