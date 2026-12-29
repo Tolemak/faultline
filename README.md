@@ -18,7 +18,7 @@ Live demo (read-only, one-click login): [faultline-demo.tolemak.pl](https://faul
 | File | What |
 | --- | --- |
 | [docs/sentry-protocol.md](docs/sentry-protocol.md) | Which parts of the Sentry protocol work: endpoints, auth, compression, CORS, limits, stored data, scrubbing |
-| [docs/monitors.md](docs/monitors.md) | Cron monitors: setup in the SDK, when an issue opens, time zones, restarts, retention |
+| [docs/monitors.md](docs/monitors.md) | Cron monitors |
 | [docs/status-bar.md](docs/status-bar.md) | The shared `<tolemak-bar>` status bar: framework-free elements, theming, CSP, theme and language events |
 | [docs/plan.md](docs/plan.md) | The original plan: stack, protocol scope, domain, grouping, security, phases |
 | [docs/first-event.md](docs/first-event.md) | First event step by step |
@@ -67,7 +67,7 @@ docker compose -f container/compose.yaml exec -T worker php bin/console faultlin
 | `faultline:project:create <name> [--origin=…] [--retention=30]` | Create a project and print its DSN |
 | `faultline:project:rotate-key <slug>` | Replace the key and print the new DSN |
 | `faultline:issues:list [--project=<slug>] [--since=24h] [--new] [--status=…] [--limit=50] [--format=table\|json]` | List issues (metadata only, never event payloads) for a review from the shell; `--since` takes an ISO date or an age (`90m`, `24h`, `7d`, `2w`), `--new` applies it to first seen |
-| `faultline:purge` | Delete events past retention, empty issues and monitors of abandoned jobs |
+| `faultline:purge` | Delete old events, empty issues and abandoned monitors |
 | `faultline:worker:health` | Exit with failure when the Messenger worker has not pinged within 90 seconds |
 | `faultline:demo:seed --force` | Wipe the database and load synthetic demo data (only with `FAULTLINE_DEMO=1` and no users other than `demo`) |
 
