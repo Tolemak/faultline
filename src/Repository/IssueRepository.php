@@ -8,8 +8,11 @@ use App\Entity\Issue;
 use App\Entity\Project;
 use App\Enum\IssueStatus;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
+use Doctrine\DBAL\LockMode;
 use Doctrine\DBAL\ParameterType;
 use Doctrine\DBAL\Types\Types;
+use Doctrine\ORM\Query;
+use Doctrine\ORM\QueryBuilder;
 use Doctrine\Persistence\ManagerRegistry;
 
 /**
@@ -22,9 +25,20 @@ class IssueRepository extends ServiceEntityRepository
         parent::__construct($registry, Issue::class);
     }
 
-    public function findOneByFingerprint(Project $project, string $fingerprint): ?Issue
+    public function lockByFingerprint(Project $project, string $fingerprint): ?Issue
     {
-        return $this->findOneBy(['project' => $project, 'fingerprint' => $fingerprint]);
+        return $this->lockOne(
+            $this->createQueryBuilder('i')
+                ->where('i.project = :project')
+                ->andWhere('i.fingerprint = :fingerprint')
+                ->setParameter('project', $project)
+                ->setParameter('fingerprint', $fingerprint),
+        );
+    }
+
+    public function lockById(int $id): ?Issue
+    {
+        return $this->lockOne($this->createQueryBuilder('i')->where('i.id = :id')->setParameter('id', $id));
     }
 
     public function incrementEventCount(Issue $issue): void
@@ -89,5 +103,16 @@ class IssueRepository extends ServiceEntityRepository
         }
 
         return $builder->getQuery()->getResult();
+    }
+
+    /**
+     * Holds the row until the transaction ends and overwrites a managed entity with the stored values.
+     */
+    private function lockOne(QueryBuilder $builder): ?Issue
+    {
+        return $builder->getQuery()
+            ->setLockMode(LockMode::PESSIMISTIC_WRITE)
+            ->setHint(Query::HINT_REFRESH, true)
+            ->getOneOrNullResult();
     }
 }

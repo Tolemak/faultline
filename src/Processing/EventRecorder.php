@@ -13,6 +13,7 @@ use App\Repository\IssueDailyCountRepository;
 use App\Repository\IssueRepository;
 use App\Repository\ProjectReleaseRepository;
 use Doctrine\ORM\EntityManagerInterface;
+use Psr\Log\LoggerInterface;
 
 final readonly class EventRecorder
 {
@@ -22,6 +23,7 @@ final readonly class EventRecorder
         private EventRepository $events,
         private IssueDailyCountRepository $dailyCounts,
         private ProjectReleaseRepository $releases,
+        private LoggerInterface $logger,
     ) {
     }
 
@@ -32,8 +34,8 @@ final readonly class EventRecorder
                 return null;
             }
 
-            $releaseId = null === $event->release ? null : $this->releases->register($project, $event->release);
-            $issue = $this->issues->findOneByFingerprint($project, $fingerprint);
+            $releaseId = $this->registerRelease($project, $event->release);
+            $issue = $this->issues->lockByFingerprint($project, $fingerprint);
             $change = null;
             if (null === $issue) {
                 $issue = new Issue($project, $fingerprint, $summary->title, $summary->culprit, $event->level, $event->occurredAt);
@@ -54,5 +56,19 @@ final readonly class EventRecorder
 
             return new RecordedEvent($issue, $change);
         });
+    }
+
+    private function registerRelease(Project $project, ?string $release): ?int
+    {
+        if (null === $release) {
+            return null;
+        }
+
+        $id = $this->releases->register($project, $release);
+        if (null === $id) {
+            $this->logger->warning('Project {project_id} has reached the limit of {limit} releases, a new release was not stored', ['project_id' => $project->getId(), 'limit' => ProjectReleaseRepository::MAX_PER_PROJECT]);
+        }
+
+        return $id;
     }
 }

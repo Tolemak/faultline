@@ -263,9 +263,12 @@ final class IssuePagesTest extends WebTestCase
         $crawler = $this->client->request('GET', '/projects/shop/issues/'.$issue->getId());
         $token = $crawler->filter('#issue-status input[name=_token]')->attr('value');
 
-        $this->client->request('POST', '/projects/shop/issues/'.$issue->getId().'/status', ['action' => 'delete', '_token' => $token]);
+        foreach (['delete', ['resolve']] as $action) {
+            $this->client->request('POST', '/projects/shop/issues/'.$issue->getId().'/status', ['action' => $action, '_token' => $token]);
 
-        self::assertResponseStatusCodeSame(400);
+            self::assertResponseStatusCodeSame(400);
+        }
+        self::assertSame(IssueStatus::Unresolved, $this->reload($issue)->getStatus());
     }
 
     public function testHidesIssuesOfOtherProjects(): void

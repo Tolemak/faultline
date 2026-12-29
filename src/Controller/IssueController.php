@@ -6,12 +6,12 @@ namespace App\Controller;
 
 use App\Entity\Issue;
 use App\Entity\Project;
+use App\Enum\IssueAction;
+use App\Processing\IssueStatusChanger;
 use App\Query\EventQuery;
 use App\Query\IssueCriteria;
 use App\Query\IssueQuery;
 use App\Repository\IssueRepository;
-use App\Repository\ProjectReleaseRepository;
-use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bridge\Doctrine\Attribute\MapEntity;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
@@ -27,7 +27,6 @@ final class IssueController extends AbstractController
     public function __construct(
         private readonly IssueRepository $issues,
         private readonly EventQuery $events,
-        private readonly ProjectReleaseRepository $releases,
     ) {
     }
 
@@ -62,19 +61,14 @@ final class IssueController extends AbstractController
     }
 
     #[Route('/projects/{slug}/issues/{id}/status', name: 'app_issue_status', requirements: ['id' => '\d{1,9}'], methods: ['POST'])]
-    public function status(Request $request, #[MapEntity(mapping: ['slug' => 'slug'])] Project $project, int $id, EntityManagerInterface $entityManager): Response
+    public function status(Request $request, #[MapEntity(mapping: ['slug' => 'slug'])] Project $project, int $id, IssueStatusChanger $changer): Response
     {
         $issue = $this->find($project, $id);
         $this->assertCsrf($request, 'issue_status_'.$id);
 
-        match ($request->request->all()['action'] ?? null) {
-            'resolve' => $issue->resolve(),
-            'resolve_next_release' => $issue->resolveInNextRelease($this->releases->latestId($project)),
-            'ignore' => $issue->ignore(),
-            'reopen' => $issue->reopen(),
-            default => throw new BadRequestHttpException('Unknown action.'),
-        };
-        $entityManager->flush();
+        if (!$changer->change($issue, self::action($request))) {
+            throw $this->createNotFoundException();
+        }
 
         if (TurboBundle::STREAM_FORMAT === $request->getPreferredFormat()) {
             $request->setRequestFormat(TurboBundle::STREAM_FORMAT);
@@ -83,6 +77,13 @@ final class IssueController extends AbstractController
         }
 
         return $this->redirectToRoute('app_issue', ['slug' => $project->getSlug(), 'id' => $id]);
+    }
+
+    private static function action(Request $request): IssueAction
+    {
+        $action = $request->request->all()['action'] ?? null;
+
+        return (\is_string($action) ? IssueAction::tryFrom($action) : null) ?? throw new BadRequestHttpException('Unknown action.');
     }
 
     private function find(Project $project, int $id): Issue

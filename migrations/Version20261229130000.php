@@ -11,7 +11,7 @@ final class Version20261229130000 extends AbstractMigration
 {
     public function getDescription(): string
     {
-        return 'Remember project releases and resolve issues in the next one';
+        return 'Add project releases and resolving issues in the next one';
     }
 
     public function up(Schema $schema): void
@@ -32,17 +32,6 @@ final class Version20261229130000 extends AbstractMigration
               project_release
             ADD
               CONSTRAINT project_release_project_fk FOREIGN KEY (project_id) REFERENCES project (id) ON DELETE CASCADE NOT DEFERRABLE
-        SQL);
-        $this->addSql(<<<'SQL'
-            INSERT INTO project_release (project_id, version)
-            SELECT seen.project_id, seen.version
-            FROM (
-              SELECT project_id, release AS version, received_at AS seen_at FROM event WHERE release IS NOT NULL
-              UNION ALL
-              SELECT project_id, last_release, last_seen FROM issue WHERE last_release IS NOT NULL
-            ) seen
-            GROUP BY seen.project_id, seen.version
-            ORDER BY MIN(seen.seen_at)
         SQL);
         $this->addSql('ALTER TABLE issue ADD resolved_after_release INT DEFAULT NULL');
     }

@@ -6,14 +6,24 @@ namespace App\Tests\Functional\Processing;
 
 use App\Entity\Issue;
 use App\Entity\Project;
+use App\Enum\IssueAction;
 use App\Enum\IssueStatus;
+use App\Ingest\EventId;
 use App\Notification\IssueNotifierInterface;
 use App\Notification\TelegramNotifier;
 use App\Notification\ThrottledIssueNotifier;
+use App\Processing\EventNormalizer;
+use App\Processing\EventRecorder;
+use App\Processing\IssueStatusChanger;
+use App\Processing\IssueSummary;
+use App\Repository\EventRepository;
+use App\Repository\IssueDailyCountRepository;
 use App\Repository\IssueRepository;
 use App\Repository\ProjectReleaseRepository;
 use App\Tests\Support\EventSeeder;
+use App\Tests\Support\LoggerSpy;
 use App\Tests\Support\ProjectFixtures;
+use Doctrine\DBAL\ParameterType;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
@@ -158,18 +168,77 @@ final class ResolveInNextReleaseTest extends KernelTestCase
 
     public function testRegistersAReleaseOnlyOnce(): void
     {
-        self::assertSame(0, $this->releases->latestId($this->project));
+        self::assertSame(0, $this->releases->lockLatestId($this->project));
 
         $first = $this->releases->register($this->project, '2.0.0');
         $second = $this->releases->register($this->project, '1.0.0');
 
         self::assertGreaterThan($first, $second);
         self::assertSame($first, $this->releases->register($this->project, '2.0.0'));
-        self::assertSame($second, $this->releases->latestId($this->project));
+        self::assertSame($second, $this->releases->lockLatestId($this->project));
 
         $stored = $this->releases->find($first) ?? throw new \LogicException('Release was not stored.');
         self::assertSame('2.0.0', $stored->getVersion());
         self::assertSame($this->project, $stored->getProject());
+    }
+
+    public function testReleasesOverTheLimitActLikeEventsWithoutARelease(): void
+    {
+        $this->record('Boom', '1.0.0');
+        $this->fillReleases();
+        $this->resolveInNextRelease();
+
+        $this->record('Boom', '1.0.0');
+        self::assertTrue($this->issue()->isResolvedInNextRelease());
+
+        $this->record('Boom', '2.0.0');
+        self::assertSame(IssueStatus::Unresolved, $this->issue()->getStatus());
+        self::assertSame('2.0.0', $this->issue()->getLastRelease());
+        self::assertSame(ProjectReleaseRepository::MAX_PER_PROJECT, $this->releases->count(['project' => $this->project]));
+    }
+
+    public function testWarnsAboutReleasesOverTheLimit(): void
+    {
+        $this->fillReleases();
+        $logger = new LoggerSpy();
+        $container = self::getContainer();
+        $recorder = new EventRecorder(
+            $this->entityManager,
+            $container->get(IssueRepository::class),
+            $container->get(EventRepository::class),
+            $container->get(IssueDailyCountRepository::class),
+            $this->releases,
+            $logger,
+        );
+        $at = $this->clock->now();
+        $event = $container->get(EventNormalizer::class)->normalize(EventId::generate(), ['message' => 'Boom', 'release' => 'new'], $at);
+
+        self::assertNotNull($recorder->record($this->project, $event, 'fingerprint', IssueSummary::of($event), $at));
+
+        self::assertCount(1, $logger->records);
+        self::assertSame(['project_id' => $this->project->getId(), 'limit' => ProjectReleaseRepository::MAX_PER_PROJECT], $logger->records[0][1]);
+    }
+
+    public function testStatusOfADeletedIssueCannotChange(): void
+    {
+        $this->record('Boom', '1.0.0');
+        $issue = $this->issue();
+        $this->entityManager->getConnection()->executeStatement('DELETE FROM issue');
+
+        self::assertFalse(self::getContainer()->get(IssueStatusChanger::class)->change($issue, IssueAction::Resolve));
+    }
+
+    private function fillReleases(): void
+    {
+        $this->entityManager->getConnection()->executeStatement(
+            "INSERT INTO project_release (project_id, version)
+             SELECT p.id, 'filler-' || n
+             FROM project p
+             CROSS JOIN generate_series(1, :limit - (SELECT COUNT(*) FROM project_release r WHERE r.project_id = :project)) n
+             WHERE p.id = :project",
+            ['limit' => ProjectReleaseRepository::MAX_PER_PROJECT, 'project' => $this->project->getId()],
+            ['limit' => ParameterType::INTEGER, 'project' => ParameterType::INTEGER],
+        );
     }
 
     private function record(string $message, ?string $release): void
@@ -179,8 +248,7 @@ final class ResolveInNextReleaseTest extends KernelTestCase
 
     private function resolveInNextRelease(): void
     {
-        $this->issue()->resolveInNextRelease($this->releases->latestId($this->project));
-        $this->entityManager->flush();
+        self::assertTrue(self::getContainer()->get(IssueStatusChanger::class)->change($this->issue(), IssueAction::ResolveInNextRelease));
     }
 
     private function reopenInAnotherWorker(Issue $issue, string $release): void

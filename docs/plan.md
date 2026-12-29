@@ -26,7 +26,7 @@ Contract tests run the official SDKs' serializers against the endpoints: `sentry
 
 - `Project`: name, slug, public key (rotatable), allowed origins, retention days (default 30).
 - `Issue`: project, fingerprint hash, title, culprit, level, status (`unresolved`, `resolved`, `ignored`), first/last seen, event count, last release, the newest release known when it was resolved in the next release.
-- `ProjectRelease`: project, version. Ids follow the order in which the project first saw the releases; purge keeps them.
+- `ProjectRelease`: project, version. Ids follow the order in which the project first saw the releases; purge keeps them. At most 5000 per project.
 - `Event`: issue, event id (uuid, unique per project), received at, level, environment, release, platform, message, exception + stack trace, tags, contexts, request (all JSONB, scrubbed).
 - `IssueDailyCount`: issue, day, count. Feeds sparklines without scanning events.
 - `User`: single admin, created from the console.
