@@ -172,33 +172,6 @@ final class EventNormalizer
     }
 
     /**
-     * @return array<string, string>
-     */
-    private function tags(mixed $value): array
-    {
-        if (!\is_array($value)) {
-            return [];
-        }
-
-        $pairs = [];
-        foreach ($value as $key => $tag) {
-            if (\is_array($tag) && array_is_list($tag) && 2 === \count($tag)) {
-                [$key, $tag] = $tag;
-            }
-            $name = Text::of($key, 200);
-            $text = Text::of($tag, 200);
-            if (null !== $name && null !== $text) {
-                $pairs[$name] = $text;
-            }
-            if (\count($pairs) >= self::MAX_TAGS) {
-                break;
-            }
-        }
-
-        return $pairs;
-    }
-
-    /**
      * Unlike tags, a header can have a list of values, so a list under a name is never a [name, value] pair.
      *
      * @return array<string, string>
@@ -231,6 +204,33 @@ final class EventNormalizer
         }
 
         return $headers;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function tags(mixed $value): array
+    {
+        if (!\is_array($value)) {
+            return [];
+        }
+
+        $pairs = [];
+        foreach ($value as $key => $tag) {
+            if (\is_array($tag) && array_is_list($tag) && 2 === \count($tag)) {
+                [$key, $tag] = $tag;
+            }
+            $name = Text::of($key, 200);
+            $text = Text::of($tag, 200);
+            if (null !== $name && null !== $text) {
+                $pairs[$name] = $text;
+            }
+            if (\count($pairs) >= self::MAX_TAGS) {
+                break;
+            }
+        }
+
+        return $pairs;
     }
 
     /**
