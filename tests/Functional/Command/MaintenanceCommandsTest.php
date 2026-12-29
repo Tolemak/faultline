@@ -7,6 +7,15 @@ namespace App\Tests\Functional\Command;
 use App\Entity\Event;
 use App\Entity\Issue;
 use App\Entity\IssueDailyCount;
+use App\Entity\Monitor;
+use App\Entity\MonitorRun;
+use App\Enum\CheckInStatus;
+use App\Enum\IntervalUnit;
+use App\Enum\MonitorState;
+use App\Monitor\CheckIn;
+use App\Monitor\CheckInRecorder;
+use App\Monitor\IntervalSchedule;
+use App\Monitor\MonitorConfig;
 use App\Repository\ProjectRepository;
 use App\Tests\Support\EventSeeder;
 use App\Tests\Support\ProjectFixtures;
@@ -45,7 +54,7 @@ final class MaintenanceCommandsTest extends KernelTestCase
         $tester->execute([]);
 
         $tester->assertCommandIsSuccessful();
-        self::assertStringContainsString('Deleted 2 events, 1 issues and 1 failed messages.', $tester->getDisplay());
+        self::assertStringContainsString('Deleted 2 events, 1 issues, 0 monitors and 1 failed messages.', $tester->getDisplay());
         self::assertSame(['default', 'failed'], $connection->fetchFirstColumn('SELECT queue_name FROM messenger_messages ORDER BY queue_name'));
 
         $entityManager = $container->get(EntityManagerInterface::class);
@@ -54,6 +63,36 @@ final class MaintenanceCommandsTest extends KernelTestCase
         self::assertSame(['Kept', 'Mixed'], $titles);
         self::assertSame(2, $entityManager->getRepository(Event::class)->count([]));
         self::assertSame(2, $entityManager->getRepository(IssueDailyCount::class)->count([]));
+    }
+
+    public function testPurgesOldRunsAndMonitorsOfAbandonedJobs(): void
+    {
+        self::bootKernel();
+        $container = self::getContainer();
+        $project = self::createProject($container);
+        $recorder = $container->get(CheckInRecorder::class);
+        $monthly = new MonitorConfig(new IntervalSchedule(2, IntervalUnit::Month));
+        $daily = new MonitorConfig(new IntervalSchedule(1, IntervalUnit::Day));
+
+        $recorder->record($project, new CheckIn(str_repeat('1', 32), 'monthly', 'production', CheckInStatus::Ok, config: $monthly), new \DateTimeImmutable('-35 days'));
+        $recorder->record($project, new CheckIn(str_repeat('2', 32), 'no-schedule', 'production', CheckInStatus::Ok), new \DateTimeImmutable('-35 days'));
+        $recorder->record($project, new CheckIn(str_repeat('3', 32), 'abandoned', 'production', CheckInStatus::Ok, config: $daily), new \DateTimeImmutable('-35 days'));
+        $recorder->record($project, new CheckIn(str_repeat('4', 32), 'lately-missed', 'production', CheckInStatus::Ok, config: $daily), new \DateTimeImmutable('-35 days'));
+        $recorder->record($project, new CheckIn(str_repeat('5', 32), 'active', 'production', CheckInStatus::Ok, config: $daily), new \DateTimeImmutable('-1 hour'));
+
+        $entityManager = $container->get(EntityManagerInterface::class);
+        $monitors = $entityManager->getRepository(Monitor::class);
+        $monitors->findOneBy(['slug' => 'abandoned'])?->changeState(MonitorState::Missed, new \DateTimeImmutable('-34 days'));
+        $monitors->findOneBy(['slug' => 'lately-missed'])?->changeState(MonitorState::Missed, new \DateTimeImmutable('-2 days'));
+        $entityManager->flush();
+
+        $tester = new CommandTester((new Application(self::$kernel ?? throw new \LogicException()))->find('faultline:purge'));
+        $tester->execute([]);
+
+        self::assertStringContainsString('2 monitors', $tester->getDisplay());
+        $entityManager->clear();
+        self::assertSame(['active', 'lately-missed', 'monthly'], array_map(static fn (Monitor $monitor): string => $monitor->getSlug(), $monitors->findBy([], ['slug' => 'ASC'])));
+        self::assertSame(1, $entityManager->getRepository(MonitorRun::class)->count([]));
     }
 
     public function testRotatesProjectKeys(): void

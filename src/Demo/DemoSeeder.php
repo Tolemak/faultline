@@ -5,8 +5,16 @@ declare(strict_types=1);
 namespace App\Demo;
 
 use App\Entity\Issue;
+use App\Entity\Project;
 use App\Entity\User;
+use App\Enum\CheckInStatus;
+use App\Enum\IntervalUnit;
 use App\Ingest\EventId;
+use App\Monitor\CheckIn;
+use App\Monitor\CheckInRecorder;
+use App\Monitor\CrontabSchedule;
+use App\Monitor\IntervalSchedule;
+use App\Monitor\MonitorConfig;
 use App\Processing\EventNormalizer;
 use App\Processing\EventRecorder;
 use App\Processing\Grouper;
@@ -39,6 +47,7 @@ final readonly class DemoSeeder
         private Scrubber $scrubber,
         private Grouper $grouper,
         private EventRecorder $recorder,
+        private CheckInRecorder $checkIns,
         private ClockInterface $clock,
     ) {
     }
@@ -97,6 +106,10 @@ final readonly class DemoSeeder
                 }
             }
             $this->entityManager->flush();
+
+            if ('Billing worker' === $spec['name']) {
+                $this->seedMonitors($project, $now);
+            }
         }
 
         $this->entityManager->clear();
@@ -104,9 +117,27 @@ final readonly class DemoSeeder
         return $recorded;
     }
 
+    /**
+     * The jobs stay quiet until the next nightly reset.
+     */
+    private function seedMonitors(Project $project, \DateTimeImmutable $now): void
+    {
+        $at = $now->modify('-10 minutes');
+        $local = $at->setTimezone(new \DateTimeZone('Europe/Warsaw'));
+        $monitors = [
+            'invoice-run' => [CheckInStatus::Ok, new CrontabSchedule(\sprintf('%d %d * * *', (int) $local->format('i'), (int) $local->format('H')), 'Europe/Warsaw')],
+            'ledger-export' => [CheckInStatus::Ok, new IntervalSchedule(1, IntervalUnit::Week)],
+            'exchange-rates' => [CheckInStatus::Error, new IntervalSchedule(2, IntervalUnit::Day)],
+        ];
+
+        foreach ($monitors as $slug => [$status, $schedule]) {
+            $this->checkIns->record($project, new CheckIn(EventId::generate(), $slug, 'production', $status, 'billing@1.5.0', new MonitorConfig($schedule, 60)), $at);
+        }
+    }
+
     private function wipe(): void
     {
-        $this->entityManager->getConnection()->executeStatement('TRUNCATE event, issue_daily_count, issue, project, app_user, messenger_messages RESTART IDENTITY CASCADE');
+        $this->entityManager->getConnection()->executeStatement('TRUNCATE event, issue_daily_count, issue, monitor_run, monitor, project, app_user, messenger_messages RESTART IDENTITY CASCADE');
         $this->entityManager->clear();
     }
 

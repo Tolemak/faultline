@@ -6,6 +6,7 @@ namespace App\Tests\Unit\Ingest;
 
 use App\Entity\Project;
 use App\Ingest\BodyDecoder;
+use App\Ingest\CheckInParser;
 use App\Ingest\Envelope\EnvelopeParser;
 use App\Ingest\IngestException;
 use App\Ingest\IngestFailureLimiter;
@@ -13,7 +14,9 @@ use App\Ingest\Ingestor;
 use App\Ingest\IngestRateLimiter;
 use App\Ingest\JsonDecoder;
 use App\Ingest\SentryKeyExtractor;
+use App\Message\ProcessCheckIn;
 use App\Message\ProcessEvent;
+use App\Tests\Support\LoggerSpy;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -39,6 +42,7 @@ final class IngestorTest extends TestCase
     private MockClock $clock;
     private MessageBusInterface&MockObject $bus;
     private RateLimiterFactoryInterface&MockObject $limiter;
+    private LoggerSpy $logger;
     private Ingestor $ingestor;
 
     protected function setUp(): void
@@ -47,16 +51,19 @@ final class IngestorTest extends TestCase
         $this->clock = new MockClock('2026-01-01');
         $this->bus = $this->createMock(MessageBusInterface::class);
         $this->limiter = $this->createMock(RateLimiterFactoryInterface::class);
+        $this->logger = new LoggerSpy();
         $json = new JsonDecoder(64, 1000);
         $this->ingestor = new Ingestor(
             new BodyDecoder(1_048_576, self::INFLATED_LIMIT),
             $json,
             new EnvelopeParser($json, 100),
+            new CheckInParser($json),
             new SentryKeyExtractor(),
             new IngestRateLimiter($this->limiter),
             new IngestFailureLimiter(new RateLimiterFactory(['id' => 'f', 'policy' => 'sliding_window', 'limit' => 2, 'interval' => '1 minute'], new InMemoryStorage())),
             $this->bus,
             $this->clock,
+            $this->logger,
         );
     }
 
@@ -233,6 +240,79 @@ final class IngestorTest extends TestCase
         for ($i = 0; $i < 5; ++$i) {
             self::assertSame(self::EVENT_ID, $this->ingestor->ingest($this->project, $request, Ingestor::ENDPOINT_ENVELOPE));
         }
+    }
+
+    public function testAnInvalidCheckInDoesNotAffectOtherItems(): void
+    {
+        $dispatched = $this->collectMessages();
+        $this->limiter->expects(self::exactly(2))->method('create')->willReturn(new NoLimiter());
+
+        $id = $this->ingestor->ingest($this->project, self::envelope([
+            ['check_in', self::checkIn('99 * * * *')],
+            ['event', '{"event_id":"'.self::EVENT_ID.'","message":"hello"}'],
+            ['check_in', self::checkIn('0 3 * * *')],
+        ]), Ingestor::ENDPOINT_ENVELOPE);
+
+        self::assertSame(self::EVENT_ID, $id);
+        self::assertCount(2, $dispatched);
+        self::assertInstanceOf(ProcessEvent::class, $dispatched[0]);
+        self::assertInstanceOf(ProcessCheckIn::class, $dispatched[1]);
+        self::assertSame(1, $dispatched[1]->projectId);
+        self::assertSame('nightly-backup', $dispatched[1]->checkIn->slug);
+        self::assertEquals($this->clock->now(), $dispatched[1]->receivedAt);
+        self::assertCount(1, $this->logger->records);
+    }
+
+    public function testAnEnvelopeWithOnlyInvalidCheckInsIsRefused(): void
+    {
+        $this->bus->expects(self::never())->method('dispatch');
+        $this->limiter->expects(self::once())->method('create')->willReturn(new NoLimiter());
+
+        $this->assertStatus(400, self::envelope([['check_in', self::checkIn('99 * * * *')]]), Ingestor::ENDPOINT_ENVELOPE);
+    }
+
+    public function testACheckInIsAnsweredWithItsId(): void
+    {
+        $this->collectMessages();
+        $this->limiter->expects(self::once())->method('create')->willReturn(new NoLimiter());
+
+        self::assertSame(self::ITEM_EVENT_ID, $this->ingestor->ingest($this->project, self::envelope([['check_in', self::checkIn('@daily')]]), Ingestor::ENDPOINT_ENVELOPE));
+    }
+
+    /**
+     * @return \ArrayObject<int, object>
+     */
+    private function collectMessages(): \ArrayObject
+    {
+        /** @var \ArrayObject<int, object> $messages */
+        $messages = new \ArrayObject();
+        $this->bus->expects(self::atLeastOnce())->method('dispatch')->willReturnCallback(static function (object $message) use ($messages): Envelope {
+            $messages->append($message);
+
+            return new Envelope($message);
+        });
+
+        return $messages;
+    }
+
+    /**
+     * @param list<array{string, string}> $items
+     */
+    private static function envelope(array $items): Request
+    {
+        $lines = array_map(static fn (array $item): string => \sprintf("{\"type\":\"%s\"}\n%s", $item[0], $item[1]), $items);
+
+        return Request::create('/', 'POST', content: self::DSN_HEADER."\n".implode("\n", $lines));
+    }
+
+    private static function checkIn(string $crontab): string
+    {
+        return json_encode([
+            'check_in_id' => self::ITEM_EVENT_ID,
+            'monitor_slug' => 'nightly-backup',
+            'status' => 'ok',
+            'monitor_config' => ['schedule' => ['type' => 'crontab', 'value' => $crontab]],
+        ], \JSON_THROW_ON_ERROR);
     }
 
     private function assertStatus(int $status, Request $request, string $endpoint): void

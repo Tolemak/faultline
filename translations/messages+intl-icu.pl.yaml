@@ -9,6 +9,7 @@ login:
 bar:
     projects: projekty
     issues: problemy
+    monitors: monitory
     magnitude: magnituda
 projects:
     title: Projekty
@@ -78,6 +79,29 @@ level:
     warning: Ostrzeżenie
     error: Błąd
     fatal: Krytyczny
+monitors:
+    title: Monitory
+    subtitle: Zadania cykliczne, które zgłaszają się przez check-iny Sentry. Zadanie, które milczy, otwiera problem.
+    empty: Nie ma jeszcze monitorów. Monitor pojawi się po pierwszym check-inie wysłanym przez SDK.
+    schedule: Harmonogram
+    no_schedule: Nie ustawiono
+    margin: Margines
+    max_runtime: Maksymalny czas działania
+    last_check_in: Ostatni check-in
+    next_expected: Następny oczekiwany
+    issue: Problem
+    minutes: '{count} min'
+    every_minute: '{count, plural, one {Co minutę} few {Co # minuty} other {Co # minut}}'
+    every_hour: '{count, plural, one {Co godzinę} few {Co # godziny} other {Co # godzin}}'
+    every_day: '{count, plural, one {Codziennie} other {Co # dni}}'
+    every_week: '{count, plural, one {Co tydzień} few {Co # tygodnie} other {Co # tygodni}}'
+    every_month: '{count, plural, one {Co miesiąc} few {Co # miesiące} other {Co # miesięcy}}'
+    every_year: '{count, plural, one {Co rok} few {Co # lata} other {Co # lat}}'
+    state_waiting: Czeka na wynik
+    state_ok: OK
+    state_error: Błąd
+    state_missed: Brak check-inu
+    state_timeout: Za długo
 pager:
     newer: Nowsze
     older: Starsze

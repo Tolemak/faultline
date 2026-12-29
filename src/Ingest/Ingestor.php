@@ -5,9 +5,13 @@ declare(strict_types=1);
 namespace App\Ingest;
 
 use App\Entity\Project;
+use App\Ingest\Envelope\Envelope;
 use App\Ingest\Envelope\EnvelopeParser;
+use App\Message\ProcessCheckIn;
 use App\Message\ProcessEvent;
+use App\Monitor\CheckIn;
 use Psr\Clock\ClockInterface;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Messenger\MessageBusInterface;
 
@@ -20,11 +24,13 @@ final readonly class Ingestor
         private BodyDecoder $bodyDecoder,
         private JsonDecoder $json,
         private EnvelopeParser $envelopeParser,
+        private CheckInParser $checkInParser,
         private SentryKeyExtractor $keys,
         private IngestRateLimiter $rateLimiter,
         private IngestFailureLimiter $failures,
         private MessageBusInterface $bus,
         private ClockInterface $clock,
+        private LoggerInterface $logger,
     ) {
     }
 
@@ -86,8 +92,9 @@ final readonly class Ingestor
         $envelope = $this->envelopeParser->parse($body);
 
         $events = $envelope->eventItems();
-        if (\count($events) > 1) {
-            $this->rateLimiter->consume($project, \count($events) - 1);
+        $tokens = \count($events) + \count($envelope->checkInItems());
+        if ($tokens > 1) {
+            $this->rateLimiter->consume($project, $tokens - 1);
         }
 
         $headerId = EventId::normalize($envelope->header('event_id'));
@@ -99,11 +106,41 @@ final readonly class Ingestor
             $pending[] = ['id' => $eventId, 'payload' => $item->payload];
         }
 
+        $checkIns = $this->checkIns($project, $envelope, required: [] === $pending);
+
         foreach ($pending as $event) {
             $this->dispatch($project, $event['id'], $event['payload']);
         }
+        foreach ($checkIns as $checkIn) {
+            $this->bus->dispatch(new ProcessCheckIn(self::projectId($project), $checkIn, $this->clock->now()));
+        }
 
-        return $headerId ?? $pending[0]['id'] ?? '';
+        return $headerId ?? $pending[0]['id'] ?? $checkIns[0]->id ?? '';
+    }
+
+    /**
+     * An invalid check-in does not affect the rest of the envelope. The client gets an error only when nothing else is left.
+     *
+     * @return list<CheckIn>
+     */
+    private function checkIns(Project $project, Envelope $envelope, bool $required): array
+    {
+        $checkIns = [];
+        $refusal = null;
+        foreach ($envelope->checkInItems() as $item) {
+            try {
+                $checkIns[] = $this->checkInParser->parse($item->payload);
+            } catch (IngestException $e) {
+                $refusal ??= $e;
+                $this->logger->warning('Refused a check-in for project {project_id}: {reason}', ['project_id' => $project->getId(), 'reason' => $e->getMessage()]);
+            }
+        }
+
+        if ($required && [] === $checkIns && null !== $refusal) {
+            throw $refusal;
+        }
+
+        return $checkIns;
     }
 
     private static function fallbackId(?string $headerId, int $index): string
@@ -117,8 +154,11 @@ final readonly class Ingestor
 
     private function dispatch(Project $project, string $eventId, string $payload): void
     {
-        $projectId = $project->getId() ?? throw new \LogicException('Project is not persisted.');
+        $this->bus->dispatch(new ProcessEvent(self::projectId($project), $eventId, $payload, $this->clock->now()));
+    }
 
-        $this->bus->dispatch(new ProcessEvent($projectId, $eventId, $payload, $this->clock->now()));
+    private static function projectId(Project $project): int
+    {
+        return $project->getId() ?? throw new \LogicException('Project is not persisted.');
     }
 }

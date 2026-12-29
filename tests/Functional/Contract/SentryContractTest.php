@@ -6,9 +6,15 @@ namespace App\Tests\Functional\Contract;
 
 use App\Entity\Event;
 use App\Entity\Issue;
+use App\Entity\Monitor;
 use App\Entity\Project;
+use App\Enum\IssueStatus;
 use App\Enum\Level;
+use App\Enum\MonitorState;
+use App\Message\ProcessCheckIn;
 use App\Message\ProcessEvent;
+use App\Monitor\IntervalSchedule;
+use App\Monitor\ProcessCheckInHandler;
 use App\Processing\ProcessEventHandler;
 use App\Processing\Scrubber;
 use App\Tests\Support\KernelSentryHttpClient;
@@ -16,9 +22,15 @@ use App\Tests\Support\ProjectFixtures;
 use Doctrine\ORM\EntityManagerInterface;
 use GuzzleHttp\Psr7\ServerRequest;
 use Psr\Http\Message\ServerRequestInterface;
+use Sentry\CheckIn;
+use Sentry\CheckInStatus;
 use Sentry\ClientBuilder;
+use Sentry\Event as SentryEvent;
 use Sentry\Integration\RequestFetcherInterface;
 use Sentry\Integration\RequestIntegration;
+use Sentry\MonitorConfig;
+use Sentry\MonitorSchedule;
+use Sentry\MonitorScheduleUnit;
 use Sentry\SentrySdk;
 use Sentry\Severity;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
@@ -76,6 +88,33 @@ final class SentryContractTest extends WebTestCase
         $issue = $this->issues()[0];
         self::assertSame('Queue backlog above 500 jobs', $issue->getTitle());
         self::assertSame(Level::Warning, $issue->getLevel());
+    }
+
+    public function testPhpSdkCheckInsFeedAMonitor(): void
+    {
+        $sentry = $this->phpSdk(compress: true);
+        $config = new MonitorConfig(MonitorSchedule::interval(10, MonitorScheduleUnit::minute()), 2, 15);
+
+        foreach ([CheckInStatus::inProgress(), CheckInStatus::error()] as $status) {
+            $event = SentryEvent::createCheckIn();
+            $event->setCheckIn(new CheckIn('import-orders', $status, str_repeat('a', 32), 'jobs@2.0.0', 'contract', 3, $config));
+            $sentry->captureEvent($event);
+            self::assertResponseIsSuccessful();
+            $this->processQueuedCheckIn();
+        }
+
+        $monitor = $this->entityManager()->getRepository(Monitor::class)->findOneBy(['project' => $this->project]);
+        self::assertNotNull($monitor);
+        self::assertSame('import-orders', $monitor->getSlug());
+        self::assertSame('contract', $monitor->getEnvironment());
+        self::assertInstanceOf(IntervalSchedule::class, $monitor->getSchedule());
+        self::assertSame(2, $monitor->getMarginMinutes());
+        self::assertSame(15, $monitor->getMaxRuntimeMinutes());
+        self::assertSame(MonitorState::Error, $monitor->getState());
+
+        self::assertCount(1, $this->issues());
+        self::assertSame(IssueStatus::Unresolved, $this->issues()[0]->getStatus());
+        self::assertSame('jobs@2.0.0', $this->issues()[0]->getLastRelease());
     }
 
     public function testNodeEnvelope(): void
@@ -232,6 +271,16 @@ final class SentryContractTest extends WebTestCase
             self::assertInstanceOf(ProcessEvent::class, $message);
             $handler($message);
         }
+    }
+
+    private function processQueuedCheckIn(): void
+    {
+        $envelopes = $this->transport()->getSent();
+        self::assertCount(1, $envelopes);
+        $message = $envelopes[0]->getMessage();
+        self::assertInstanceOf(ProcessCheckIn::class, $message);
+
+        self::getContainer()->get(ProcessCheckInHandler::class)($message);
     }
 
     /**

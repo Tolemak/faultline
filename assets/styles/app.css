@@ -308,6 +308,17 @@ textarea { font-family: var(--font-mono); resize: vertical; }
     .issue__stats { justify-content: flex-end; min-width: 11rem; }
 }
 
+.monitors { display: grid; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
+.monitor { padding: 0.75rem; border: 1px solid var(--rule); border-left: 3px solid var(--pen); background: var(--paper-raised); }
+.monitor--ok { border-left-color: var(--accent); }
+.monitor--waiting { border-left-color: var(--rule); }
+.monitor__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.75rem; }
+.monitor__slug { margin: 0; font: 600 1rem var(--font-mono); letter-spacing: normal; text-transform: none; overflow-wrap: anywhere; }
+.monitor__state { margin-left: auto; color: var(--pen); font: 600 0.8rem var(--font-mono); }
+.monitor--ok .monitor__state { color: var(--accent); }
+.monitor--waiting .monitor__state { color: var(--ink-soft); }
+.monitor__issue { font: 0.8rem var(--font-mono); }
+
 .pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 1rem; margin: 1rem 0; font: 0.85rem var(--font-mono); }
 
 .status { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; padding: 0.75rem 1rem; border: 1px solid var(--rule); background: var(--paper-raised); }
