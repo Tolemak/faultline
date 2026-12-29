@@ -21,7 +21,7 @@ final class EventNormalizer
      */
     public function normalize(string $eventId, array $payload, \DateTimeImmutable $receivedAt): NormalizedEvent
     {
-        $payload = self::withoutNulBytes($payload);
+        $payload = self::storable($payload);
         [$message, $template] = $this->message($payload);
 
         return new NormalizedEvent(
@@ -199,6 +199,41 @@ final class EventNormalizer
     }
 
     /**
+     * Unlike tags, a header can have a list of values, so a list under a name is never a [name, value] pair.
+     *
+     * @return array<string, string>
+     */
+    private function headers(mixed $value): array
+    {
+        if (!\is_array($value)) {
+            return [];
+        }
+
+        $headers = [];
+        foreach ($value as $key => $header) {
+            if (\is_int($key)) {
+                if (!\is_array($header) || !array_is_list($header) || 2 !== \count($header)) {
+                    continue;
+                }
+                [$key, $header] = $header;
+            }
+            if (\is_array($header)) {
+                $header = implode(', ', array_filter(array_map(static fn (mixed $item): ?string => Text::of($item, 200), $header), \is_string(...)));
+            }
+            $name = Text::of($key, 200);
+            $text = Text::of($header, 200);
+            if (null !== $name && null !== $text) {
+                $headers[$name] = $text;
+            }
+            if (\count($headers) >= self::MAX_TAGS) {
+                break;
+            }
+        }
+
+        return $headers;
+    }
+
+    /**
      * @return array<string, mixed>|null
      */
     private function request(mixed $value): ?array
@@ -211,7 +246,7 @@ final class EventNormalizer
             'url' => Text::of($value['url'] ?? null, 2048),
             'method' => Text::of($value['method'] ?? null, 16),
             'query_string' => \is_array($value['query_string'] ?? null) ? $value['query_string'] : Text::of($value['query_string'] ?? null, 4096),
-            'headers' => $this->tags($value['headers'] ?? null),
+            'headers' => $this->headers($value['headers'] ?? null),
             'data' => $value['data'] ?? null,
             'env' => $this->nullableMap($value['env'] ?? null),
         ];
@@ -255,18 +290,21 @@ final class EventNormalizer
     }
 
     /**
+     * PostgreSQL rejects NUL bytes and JSON has no infinite numbers.
+     *
      * @param array<mixed> $payload
      *
      * @return array<mixed>
      */
-    private static function withoutNulBytes(array $payload): array
+    private static function storable(array $payload): array
     {
         $clean = [];
         foreach ($payload as $key => $value) {
             $key = \is_string($key) ? str_replace("\0", '', $key) : $key;
             $clean[$key] = match (true) {
                 \is_string($value) => str_replace("\0", '', $value),
-                \is_array($value) => self::withoutNulBytes($value),
+                \is_array($value) => self::storable($value),
+                \is_float($value) && !is_finite($value) => (string) $value,
                 default => $value,
             };
         }

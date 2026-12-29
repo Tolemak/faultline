@@ -7,6 +7,7 @@ namespace App\Tests\Functional\Ui;
 use App\Entity\Issue;
 use App\Entity\Project;
 use App\Enum\IssueStatus;
+use App\Query\IssueQuery;
 use App\Repository\IssueRepository;
 use App\Tests\Support\AdminFixtures;
 use App\Tests\Support\EventSeeder;
@@ -60,6 +61,22 @@ final class IssuePagesTest extends WebTestCase
         $crawler = $this->client->request('GET', '/projects/shop/issues?environment=staging');
         self::assertSame(['', 'production', 'staging'], $crawler->filter('select[name=environment] option')->extract(['value']));
         self::assertSame('staging', $crawler->filter('select[name=environment] option[selected]')->attr('value'));
+    }
+
+    public function testOffersTheNewestReleasesFirst(): void
+    {
+        $container = self::getContainer();
+        $project = self::createProject($container, 'Releases');
+        for ($i = 0; $i < 50; ++$i) {
+            self::seedEvent($container, $project, ['message' => 'Boom', 'release' => \sprintf('a%02d', $i)], new \DateTimeImmutable('-2 days'));
+        }
+        self::seedEvent($container, $project, ['message' => 'Boom', 'release' => 'f00'], new \DateTimeImmutable('-1 hour'));
+        self::seedEvent($container, $project, ['message' => 'Boom', 'release' => 'a00'], new \DateTimeImmutable('-1 minute'));
+
+        $releases = $container->get(IssueQuery::class)->filterOptions($project)['releases'];
+
+        self::assertCount(50, $releases);
+        self::assertSame(['a00', 'f00'], \array_slice($releases, 0, 2));
     }
 
     public function testSearchesTitlesAndCulprits(): void

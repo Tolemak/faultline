@@ -107,6 +107,27 @@ final class EventNormalizerTest extends TestCase
         self::assertCount(100, $event->tags);
     }
 
+    public function testJoinsHeaderValueListsAndReadsPairsOnlyByPosition(): void
+    {
+        $map = EventFactory::normalized(['request' => ['headers' => [
+            'Host' => ['shop.example.com'],
+            'Accept' => ['text/html', 'application/json'],
+            'Cookie' => ['sid=abc', 'x=1'],
+        ]]])->request;
+        $pairs = EventFactory::normalized(['request' => ['headers' => [['Accept', 'text/html'], ['Host', ['a', 'b']], ['broken'], 'loose']]])->request;
+
+        self::assertSame(['Host' => 'shop.example.com', 'Accept' => 'text/html, application/json', 'Cookie' => 'sid=abc, x=1'], $map['headers'] ?? null);
+        self::assertSame(['Accept' => 'text/html', 'Host' => 'a, b'], $pairs['headers'] ?? null);
+    }
+
+    public function testStoresInfiniteNumbersAsText(): void
+    {
+        $event = EventFactory::normalized(['extra' => ['x' => \INF, 'y' => [-\INF]], 'request' => ['data' => \INF]]);
+
+        self::assertSame(['x' => 'INF', 'y' => ['-INF']], $event->extra);
+        self::assertSame(['data' => 'INF'], $event->request);
+    }
+
     /**
      * @return iterable<string, array{mixed, string}>
      */

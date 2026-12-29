@@ -14,6 +14,7 @@ parameters:
     faultline.ingest.max_wire_bytes: 1048576
     faultline.ingest.max_inflated_bytes: 1048576
     faultline.ingest.json_max_depth: 64
+    faultline.ingest.json_max_elements: 30000
     faultline.ingest.envelope_max_items: 100
 
 services:

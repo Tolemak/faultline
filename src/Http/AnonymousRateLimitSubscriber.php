@@ -13,12 +13,13 @@ use Symfony\Component\RateLimiter\RateLimiterFactoryInterface;
 
 /**
  * Per-IP limit for web traffic, so a flood (e.g. a scanner) gets a cheap 429 before the firewall,
- * controllers and database. /health and /api (ingest, digest; own limits) are exempt.
+ * controllers and database. /health, ingest and digest (own limits) are exempt. It runs before the
+ * router (32), so unknown addresses count too.
  */
-#[AsEventListener(event: KernelEvents::REQUEST, priority: 10)]
+#[AsEventListener(event: KernelEvents::REQUEST, priority: 40)]
 final readonly class AnonymousRateLimitSubscriber
 {
-    private const array EXEMPT_PREFIXES = ['/health', '/api/'];
+    private const string EXEMPT_PATHS = '#^/(?:health|api/digest|api/\d{1,9}/(?:envelope|store)/?)$#D';
 
     public function __construct(
         #[Target('anonymous')]
@@ -33,11 +34,8 @@ final readonly class AnonymousRateLimitSubscriber
         }
 
         $request = $event->getRequest();
-        $path = $request->getPathInfo();
-        foreach (self::EXEMPT_PREFIXES as $prefix) {
-            if (str_starts_with($path, $prefix)) {
-                return;
-            }
+        if (1 === preg_match(self::EXEMPT_PATHS, $request->getPathInfo())) {
+            return;
         }
 
         $limit = $this->anonymousLimiter->create($request->getClientIp() ?? 'unknown')->consume();

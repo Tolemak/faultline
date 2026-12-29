@@ -14,7 +14,12 @@ use App\Processing\Scrubber;
 use App\Tests\Support\KernelSentryHttpClient;
 use App\Tests\Support\ProjectFixtures;
 use Doctrine\ORM\EntityManagerInterface;
+use GuzzleHttp\Psr7\ServerRequest;
+use Psr\Http\Message\ServerRequestInterface;
 use Sentry\ClientBuilder;
+use Sentry\Integration\RequestFetcherInterface;
+use Sentry\Integration\RequestIntegration;
+use Sentry\SentrySdk;
 use Sentry\Severity;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
@@ -149,14 +154,48 @@ final class SentryContractTest extends WebTestCase
         self::assertCount(1, $this->transport()->getSent());
     }
 
+    public function testPhpSdkRequestHeaderListsAreStoredWithoutSecrets(): void
+    {
+        $fetcher = new class implements RequestFetcherInterface {
+            public function fetchRequest(): ServerRequestInterface
+            {
+                return new ServerRequest('GET', 'https://shop.example.com/cart', [
+                    'Accept' => ['text/html', 'application/json'],
+                    'Cookie' => ['sid=abc', 'x=1'],
+                    'X-Forwarded-For' => ['192.0.2.9', '192.0.2.10'],
+                ]);
+            }
+        };
+        $sentry = $this->phpSdk(compress: false, options: [
+            'integrations' => [new RequestIntegration($fetcher)],
+            'data_collection' => ['http_headers' => ['mode' => 'denyList'], 'cookies' => ['mode' => 'off']],
+        ]);
+        SentrySdk::init($sentry);
+
+        \Sentry\captureMessage('Cart failed');
+
+        self::assertResponseIsSuccessful();
+        $sent = $this->transport()->getSent()[0]->getMessage();
+        self::assertInstanceOf(ProcessEvent::class, $sent);
+        self::assertStringContainsString('"Accept":["text/html","application/json"]', str_replace('\/', '/', $sent->payload));
+        $this->processQueued();
+
+        $headers = $this->events()[0]->getRequest()['headers'] ?? null;
+        self::assertIsArray($headers);
+        self::assertEqualsCanonicalizing(['Accept' => 'text/html, application/json', 'Host' => 'shop.example.com'], $headers);
+    }
+
     private function chargeCard(string $card): never
     {
         throw new \RuntimeException(\sprintf('Charging card %s failed', $card));
     }
 
-    private function phpSdk(bool $compress): \Sentry\ClientInterface
+    /**
+     * @param array<string, mixed> $options
+     */
+    private function phpSdk(bool $compress, array $options = []): \Sentry\ClientInterface
     {
-        return ClientBuilder::create([
+        return ClientBuilder::create($options + [
             'dsn' => 'http://'.$this->project->getPublicKey().'@localhost/'.self::projectId($this->project),
             'environment' => 'contract',
             'release' => 'shop@1.0.0',

@@ -76,6 +76,14 @@ final class ProcessEventHandlerTest extends KernelTestCase
         self::assertSame(IssueChange::New, $this->notifier->calls[0][1]);
     }
 
+    public function testStoresAnEventWithANumberTooBigForAFloat(): void
+    {
+        $handler = self::getContainer()->get(ProcessEventHandler::class);
+        $handler(new ProcessEvent((int) $this->project->getId(), 'a0000000000000000000000000000009', '{"message":"Big","extra":{"x":1e999},"contexts":{"c":{"y":-1e999}}}', new \DateTimeImmutable()));
+
+        self::assertSame(['x' => 'INF'], $this->events()[0]->getExtra());
+    }
+
     public function testStripsNulBytesThatPostgresCannotStore(): void
     {
         $this->process('a0000000000000000000000000000009', [
