@@ -15,6 +15,7 @@ final class Scrubber
     private const array DROPPED_HEADERS = ['authorization', 'cookie', 'set-cookie', 'proxy-authorization', 'x-forwarded-for', 'x-real-ip', 'forwarded', 'cf-connecting-ip', 'true-client-ip'];
     private const array URL_KEYS = ['url', 'from', 'to'];
     private const array QUERY_KEYS = ['query', 'query_string', 'http.query', 'http.fragment'];
+    private const string USER_INFO = '~//(?:[^/?#@]*+@)++~';
     private const string FORM_BODY = '/^\s*+[^\s"{<=]*+=/';
     private const string JSON_BODY = '/^(?:\xEF\xBB\xBF)?\s*+[{\[]/';
 
@@ -81,7 +82,10 @@ final class Scrubber
 
     public function scrubUrl(string $url): string
     {
-        return NumberMasker::mask($this->filterUrl($url), TextEncoding::Url);
+        // Parameters go first: the user info pattern could otherwise swallow a parameter name and leave the end of its value.
+        $url = preg_replace(self::USER_INFO, '//'.self::FILTERED.'@', $this->filterUrl($url)) ?? self::FILTERED;
+
+        return NumberMasker::mask($url, TextEncoding::Url);
     }
 
     public function scrubBody(string $body): string
@@ -215,7 +219,7 @@ final class Scrubber
         return match (true) {
             'url' === $name && \is_string($value) => $this->scrubUrl($value),
             'query_string' === $name && \is_string($value) => $this->scrubQueryString($value),
-            'query_string' === $name && \is_array($value) => $this->scrubQueryArray($value),
+            'query_string' === $name && \is_array($value) => $this->scrubData($value, $name),
             'data' === $name && \is_string($value) => $this->scrubBody($value),
             $this->isSensitiveKey($name) => self::FILTERED,
             default => $this->scrub($value),
@@ -240,30 +244,6 @@ final class Scrubber
     }
 
     /**
-     * Reads both shapes the protocol allows: a map and a list of [name, value] pairs.
-     *
-     * @param array<mixed> $query
-     *
-     * @return array<mixed>
-     */
-    private function scrubQueryArray(array $query): array
-    {
-        $scrubbed = [];
-        $repeats = [];
-        foreach ($query as $key => $item) {
-            $isSecretPair = \is_int($key) && \is_array($item) && 2 === \count($item)
-                && \is_string($item[0] ?? null) && $this->isSensitiveKey($item[0]);
-            $scrubbed[$this->scrubKey($key, $scrubbed, $repeats)] = match (true) {
-                $isSecretPair => [$this->scrubString($item[0]), self::FILTERED],
-                \is_string($key) && $this->isSensitiveKey($key) => self::FILTERED,
-                default => $this->scrub($item),
-            };
-        }
-
-        return $scrubbed;
-    }
-
-    /**
      * @param Breadcrumb $breadcrumb
      *
      * @return Breadcrumb
@@ -273,38 +253,60 @@ final class Scrubber
         $breadcrumb['type'] = null === $breadcrumb['type'] ? null : $this->scrubString($breadcrumb['type']);
         $breadcrumb['category'] = null === $breadcrumb['category'] ? null : $this->scrubString($breadcrumb['category']);
         $breadcrumb['message'] = null === $breadcrumb['message'] ? null : $this->scrubString($breadcrumb['message']);
-        $breadcrumb['data'] = $this->scrubBreadcrumbData($breadcrumb['data']);
+        $breadcrumb['data'] = $this->scrubData($breadcrumb['data']);
 
         return $breadcrumb;
     }
 
     /**
+     * Applies the address and query rules at every level. Items of a list follow the name of the list.
+     *
      * @param array<mixed> $data
      *
      * @return array<string, mixed>
      */
-    private function scrubBreadcrumbData(array $data): array
+    private function scrubData(array $data, string $name = ''): array
     {
         $scrubbed = [];
         $repeats = [];
         foreach ($data as $key => $value) {
-            $scrubbed[$this->scrubKey($key, $scrubbed, $repeats)] = $this->scrubBreadcrumbValue(strtolower((string) $key), $value);
+            $scrubbed[$this->scrubKey($key, $scrubbed, $repeats)] = match (true) {
+                \is_string($key) => $this->scrubNamedValue($key, $value),
+                \is_array($value) && \in_array($name, self::QUERY_KEYS, true) => $this->scrubQueryItem($value, $name),
+                default => $this->scrubNamedValue($name, $value),
+            };
         }
 
         return $scrubbed;
     }
 
-    private function scrubBreadcrumbValue(string $key, mixed $value): mixed
+    /**
+     * Reads a [name, value] pair, which the protocol allows next to a map.
+     *
+     * @param array<mixed> $item
+     *
+     * @return array<mixed>
+     */
+    private function scrubQueryItem(array $item, string $queryName): array
     {
-        $isQuery = \in_array($key, self::QUERY_KEYS, true);
+        if (!array_is_list($item) || 2 !== \count($item) || !\is_string($item[0])) {
+            return $this->scrubData($item, $queryName);
+        }
+
+        return [$this->scrubString($item[0]), $this->scrubNamedValue($item[0], $item[1])];
+    }
+
+    private function scrubNamedValue(string $name, mixed $value): mixed
+    {
+        $name = strtolower(urldecode($name));
 
         return match (true) {
-            $this->isSensitiveKey($key) => self::FILTERED,
-            $isQuery && \is_string($value) => $this->scrubQueryString($value),
-            $isQuery && \is_array($value) => $this->scrubQueryArray($value),
-            \is_array($value) => $this->scrubBreadcrumbData($value),
-            \is_string($value) && \in_array($key, self::URL_KEYS, true) => $this->scrubUrl($value),
-            default => $this->scrub($value),
+            $this->isSensitiveKey($name) => self::FILTERED,
+            \is_array($value) => $this->scrubData($value, $name),
+            !\is_string($value) => $this->scrub($value),
+            \in_array($name, self::QUERY_KEYS, true) => $this->scrubQueryString($value),
+            \in_array($name, self::URL_KEYS, true) => $this->scrubUrl($value),
+            default => $this->scrubString($value),
         };
     }
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Unit\Processing;
 
 use App\Enum\Level;
+use App\Processing\EventNormalizer;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -161,6 +162,90 @@ final class EventNormalizerTest extends TestCase
         self::assertSame($expected, EventFactory::normalized(['timestamp' => $timestamp])->occurredAt->format('Y-m-d H:i:s'));
     }
 
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function textDates(): iterable
+    {
+        yield 'UTC' => ['2026-09-27T10:00:00Z', '10:00:00.000000'];
+        yield 'lower case letters' => ['2026-09-27t10:00:00z', '10:00:00.000000'];
+        yield 'zone with a colon' => ['2026-09-27T10:00:00+02:00', '08:00:00.000000'];
+        yield 'zone without a colon' => ['2026-09-27T08:30:00-0130', '10:00:00.000000'];
+        yield 'zone with hours only' => ['2026-09-27 10:00:00+02', '08:00:00.000000'];
+        yield 'no zone' => ['2026-09-27T10:00:00', '10:00:00.000000'];
+        yield 'space and no zone' => ['2026-09-27 10:00:00.5', '10:00:00.500000'];
+        yield 'no seconds' => ['2026-09-27T10:00Z', '10:00:00.000000'];
+        yield 'fraction of three digits' => ['2026-09-27T10:00:00.123Z', '10:00:00.123000'];
+        yield 'fraction of nine digits' => ['2026-09-27T10:00:00.123456789Z', '10:00:00.123456'];
+        yield 'fraction after a comma' => ['2026-09-27T10:00:00,25+00:00', '10:00:00.250000'];
+    }
+
+    #[DataProvider('textDates')]
+    public function testReadsAbsoluteTextDates(string $timestamp, string $expected): void
+    {
+        self::assertSame('2026-09-27 '.$expected, EventFactory::normalized(['timestamp' => $timestamp])->occurredAt->format('Y-m-d H:i:s.u'));
+    }
+
+    public function testReadsADateWithoutAZoneAsUtcInAnyZoneOfTheWorker(): void
+    {
+        $workerZone = date_default_timezone_get();
+        date_default_timezone_set('Asia/Tokyo');
+
+        try {
+            $event = (new EventNormalizer())->normalize('9ec79c33ec9942ab8353589fcb2e04dc', ['timestamp' => '2026-09-27T10:00:00'], new \DateTimeImmutable('2026-09-27T12:00:00Z'));
+        } finally {
+            date_default_timezone_set($workerZone);
+        }
+
+        self::assertSame('2026-09-27T10:00:00+00:00', $event->occurredAt->format(\DATE_ATOM));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function refusedTextDates(): iterable
+    {
+        yield 'day that does not exist' => ['2026-02-31T10:00:00Z'];
+        yield 'month that does not exist' => ['2026-13-01T10:00:00Z'];
+        yield 'hour that does not exist' => ['2026-09-27T25:00:00Z'];
+        yield 'minute that does not exist' => ['2026-09-27T10:61:00Z'];
+        yield 'zone that does not exist' => ['2026-09-27T10:00:00+99:00'];
+        yield 'relative day' => ['yesterday'];
+        yield 'relative time' => ['-1 hour'];
+        yield 'relative part after a date' => ['2026-09-27T10:00:00Z -1 day'];
+        yield 'time only' => ['10:00:00'];
+        yield 'day only' => ['2026-09-26'];
+        yield 'other format' => ['Sat, 26 Sep 2026 10:00:00 GMT'];
+        yield 'line break at the end' => ["2026-09-27T10:00:00Z\n"];
+    }
+
+    #[DataProvider('refusedTextDates')]
+    public function testUsesTheReceiveTimeInsteadOfARefusedTextDate(string $timestamp): void
+    {
+        $event = EventFactory::normalized(['timestamp' => $timestamp, 'breadcrumbs' => [['timestamp' => $timestamp]]]);
+
+        self::assertSame('2026-09-27 12:00:00', $event->occurredAt->format('Y-m-d H:i:s'));
+        self::assertNull($event->breadcrumbs[0]['timestamp']);
+    }
+
+    /**
+     * @return iterable<string, array{string, float}>
+     */
+    public static function breadcrumbOffsets(): iterable
+    {
+        yield 'half a millisecond later' => ['2026-09-27T10:00:00.000500Z', 0.001];
+        yield 'less than half a millisecond later' => ['2026-09-27T10:00:00.000499Z', 0.0];
+        yield 'one and a half milliseconds earlier' => ['2026-09-27T09:59:59.998500Z', -0.002];
+    }
+
+    #[DataProvider('breadcrumbOffsets')]
+    public function testRoundsTheBreadcrumbOffsetOnceFromWholeMicroseconds(string $timestamp, float $offset): void
+    {
+        $event = EventFactory::normalized(['timestamp' => '2026-09-27T10:00:00Z', 'breadcrumbs' => [['timestamp' => $timestamp]]]);
+
+        self::assertSame($offset, $event->breadcrumbs[0]['offset']);
+    }
+
     public function testReadsBreadcrumbsInBothShapesInTheOrderTheyWereSent(): void
     {
         $sent = [
@@ -189,7 +274,7 @@ final class EventNormalizerTest extends TestCase
         for ($i = 0; $i < 60; ++$i) {
             $sent[] = ['message' => 'step '.$i];
         }
-        $sent[] = ['message' => str_repeat('m', 2000), 'category' => str_repeat('c', 100), 'type' => str_repeat('t', 100), 'data' => ['body' => str_repeat('b', 2000), str_repeat('k', 300) => 1]];
+        $sent[] = ['message' => str_repeat('m', 2000), 'category' => str_repeat('c', 100), 'type' => str_repeat('t', 100), 'data' => ['body' => str_repeat('b', 2000), str_repeat('k', 200) => 1]];
 
         $breadcrumbs = EventFactory::normalized(['breadcrumbs' => $sent])->breadcrumbs;
 
@@ -199,6 +284,31 @@ final class EventNormalizerTest extends TestCase
         self::assertSame(str_repeat('c', 64), $breadcrumbs[49]['category']);
         self::assertSame(str_repeat('t', 64), $breadcrumbs[49]['type']);
         self::assertSame(['body' => str_repeat('b', 1024), str_repeat('k', 200) => 1], $breadcrumbs[49]['data']);
+    }
+
+    public function testDropsItemsWithATooLongKeyInsteadOfCuttingTheKey(): void
+    {
+        $long = str_repeat('k', 200).'password';
+        $items = [$long => 'hunter2', 'step' => '2'];
+        $event = EventFactory::normalized([
+            'breadcrumbs' => [['data' => [...$items, 'nested' => $items]]],
+            'tags' => $items,
+            'request' => ['headers' => $items],
+            'extra' => $items,
+            'contexts' => ['app' => $items],
+        ]);
+        $pairs = EventFactory::normalized([
+            'tags' => [[$long, 'hunter2'], ['step', '2']],
+            'request' => ['headers' => [[$long, 'hunter2'], ['step', '2']]],
+        ]);
+
+        self::assertSame(['step' => '2', 'nested' => ['step' => '2']], $event->breadcrumbs[0]['data']);
+        self::assertSame(['step' => '2'], $event->tags);
+        self::assertSame(['headers' => ['step' => '2']], $event->request);
+        self::assertSame(['step' => '2'], $pairs->tags);
+        self::assertSame(['headers' => ['step' => '2']], $pairs->request);
+        self::assertSame($items, $event->extra);
+        self::assertSame(['app' => $items], $event->contexts);
     }
 
     public function testLimitsBreadcrumbDataInDepthAndInTheNumberOfItemsOfAllLevels(): void

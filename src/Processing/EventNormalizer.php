@@ -22,6 +22,8 @@ final class EventNormalizer
     private const string TOO_DEEP = '…';
     private const int EARLIEST_TIMESTAMP = 946684800;
     private const int MAX_CLOCK_SKEW = 3600;
+    private const int MAX_KEY_LENGTH = 200;
+    private const string ISO_DATE = '/^(?<date>\d{4}-\d{2}-\d{2})[T ](?<time>\d{2}:\d{2})(?::(?<second>\d{2})(?:[.,](?<fraction>\d+))?)?(?<zone>Z|[+-](?:[01]\d|2[0-3])(?::?[0-5]\d)?)?$/D';
 
     /**
      * @param array<mixed> $payload
@@ -58,7 +60,7 @@ final class EventNormalizer
         $timestamp = match (true) {
             \is_int($value), \is_float($value) => (float) $value,
             \is_string($value) && is_numeric($value) => (float) $value,
-            \is_string($value) && '' !== $value => false !== ($parsed = date_create_immutable($value)) ? self::seconds($parsed) : null,
+            \is_string($value) => self::isoSeconds($value),
             default => null,
         };
 
@@ -71,9 +73,27 @@ final class EventNormalizer
         return false === $date ? null : $date->setTimezone($receivedAt->getTimezone());
     }
 
-    private static function seconds(\DateTimeImmutable $date): float
+    /**
+     * Reads a date without a zone as UTC, as the protocol says.
+     */
+    private static function isoSeconds(string $value): ?float
     {
-        return (float) $date->format('U.u');
+        if (1 !== preg_match(self::ISO_DATE, strtoupper($value), $match, \PREG_UNMATCHED_AS_NULL)) {
+            return null;
+        }
+
+        $fraction = substr(str_pad($match['fraction'] ?? '', 6, '0'), 0, 6);
+        $text = \sprintf('%s %s:%s.%s %s', $match['date'], $match['time'], $match['second'] ?? '00', $fraction, $match['zone'] ?? 'Z');
+        $date = \DateTimeImmutable::createFromFormat('!Y-m-d H:i:s.u P', $text);
+
+        return false === $date || false !== \DateTimeImmutable::getLastErrors() ? null : (float) $date->format('U.u');
+    }
+
+    private static function secondsBetween(\DateTimeImmutable $from, \DateTimeImmutable $to): float
+    {
+        $microseconds = (int) $to->format('Uu') - (int) $from->format('Uu');
+
+        return round($microseconds / 1000) / 1000;
     }
 
     /**
@@ -159,7 +179,7 @@ final class EventNormalizer
             $level = $breadcrumb['level'] ?? null;
             $breadcrumbs[] = [
                 'timestamp' => $time?->format('Y-m-d\TH:i:s.vP'),
-                'offset' => null === $time ? null : round(self::seconds($time) - self::seconds($occurredAt), 3),
+                'offset' => null === $time ? null : self::secondsBetween($occurredAt, $time),
                 'type' => Text::of($breadcrumb['type'] ?? null, 64),
                 'category' => Text::of($breadcrumb['category'] ?? null, 64),
                 'level' => (\is_string($level) ? Level::fromSentry($level) : Level::Info)->value,
@@ -196,8 +216,11 @@ final class EventNormalizer
                 break;
             }
             --$itemsLeft;
+            if (self::isTooLongKey($key)) {
+                continue;
+            }
 
-            $limited[\is_string($key) ? (Text::of($key, 200) ?? '') : $key] = match (true) {
+            $limited[\is_string($key) ? (Text::of($key, self::MAX_KEY_LENGTH) ?? '') : $key] = match (true) {
                 \is_array($item) => $depth > 1 ? $this->limited($item, $depth - 1, $itemsLeft) : self::TOO_DEEP,
                 \is_string($item) => Text::of($item, 1024) ?? '',
                 default => $item,
@@ -205,6 +228,14 @@ final class EventNormalizer
         }
 
         return $limited;
+    }
+
+    /**
+     * An item with such a key is dropped, because a cut key could lose the word that marks its value as a secret.
+     */
+    private static function isTooLongKey(mixed $key): bool
+    {
+        return \is_string($key) && mb_strlen($key, 'UTF-8') > self::MAX_KEY_LENGTH;
     }
 
     /**
@@ -276,10 +307,13 @@ final class EventNormalizer
                 }
                 [$key, $header] = $header;
             }
+            if (self::isTooLongKey($key)) {
+                continue;
+            }
             if (\is_array($header)) {
                 $header = implode(', ', array_filter(array_map(static fn (mixed $item): ?string => Text::of($item, 200), $header), \is_string(...)));
             }
-            $name = Text::of($key, 200);
+            $name = Text::of($key, self::MAX_KEY_LENGTH);
             $text = Text::of($header, 200);
             if (null !== $name && null !== $text) {
                 $headers[$name] = $text;
@@ -306,7 +340,10 @@ final class EventNormalizer
             if (\is_array($tag) && array_is_list($tag) && 2 === \count($tag)) {
                 [$key, $tag] = $tag;
             }
-            $name = Text::of($key, 200);
+            if (self::isTooLongKey($key)) {
+                continue;
+            }
+            $name = Text::of($key, self::MAX_KEY_LENGTH);
             $text = Text::of($tag, 200);
             if (null !== $name && null !== $text) {
                 $pairs[$name] = $text;
