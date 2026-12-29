@@ -71,6 +71,7 @@
                     <div class="issue__main">
                         <a class="issue__title" href="{{ path('app_issue', {slug: project.slug, id: issue.id}) }}">{{ issue.title }}</a>
                         <span class="issue__culprit">{{ issue.culprit ?? '—' }}</span>
+                        {% if issue.resolvedInNextRelease %}<span class="issue__state">{{ 'status.resolved_next_release'|trans }}</span>{% endif %}
                     </div>
                     <svg class="trace trace--small" viewBox="0 0 84 20" preserveAspectRatio="none" aria-hidden="true">
                         <polyline points="{{ sparkline(page.trends[issue.id] ?? [], 84, 20) }}"/>

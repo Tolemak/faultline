@@ -60,6 +60,12 @@ class Issue
     #[ORM\Column(nullable: true)]
     private ?\DateTimeImmutable $regressedAt = null;
 
+    /**
+     * Set only while the issue is resolved in the next release: the id of the newest ProjectRelease known at that moment, 0 when there was none.
+     */
+    #[ORM\Column(nullable: true)]
+    private ?int $resolvedAfterRelease = null;
+
     public function __construct(Project $project, string $fingerprint, string $title, ?string $culprit, Level $level, \DateTimeImmutable $seenAt)
     {
         $this->project = $project;
@@ -136,12 +142,17 @@ class Issue
         return $this->regressedAt;
     }
 
+    public function isResolvedInNextRelease(): bool
+    {
+        return IssueStatus::Resolved === $this->status && null !== $this->resolvedAfterRelease;
+    }
+
     public function markNotified(\DateTimeImmutable $at): void
     {
         $this->lastNotifiedAt = $at;
     }
 
-    public function recordEvent(string $title, ?string $culprit, Level $level, ?string $release, \DateTimeImmutable $seenAt): bool
+    public function recordEvent(string $title, ?string $culprit, Level $level, ?string $release, \DateTimeImmutable $seenAt, ?int $releaseId = null): bool
     {
         $this->title = $title;
         $this->culprit = $culprit;
@@ -157,28 +168,42 @@ class Issue
             $this->lastRelease = $release;
         }
 
-        if (IssueStatus::Resolved === $this->status) {
-            $this->status = IssueStatus::Unresolved;
-            $this->regressedAt = $seenAt;
-
-            return true;
+        if (IssueStatus::Resolved !== $this->status || $this->wasKnownWhenResolved($releaseId)) {
+            return false;
         }
 
-        return false;
+        $this->reopen();
+        $this->regressedAt = $seenAt;
+
+        return true;
     }
 
     public function resolve(): void
     {
         $this->status = IssueStatus::Resolved;
+        $this->resolvedAfterRelease = null;
+    }
+
+    public function resolveInNextRelease(int $latestReleaseId): void
+    {
+        $this->status = IssueStatus::Resolved;
+        $this->resolvedAfterRelease = $latestReleaseId;
     }
 
     public function ignore(): void
     {
         $this->status = IssueStatus::Ignored;
+        $this->resolvedAfterRelease = null;
     }
 
     public function reopen(): void
     {
         $this->status = IssueStatus::Unresolved;
+        $this->resolvedAfterRelease = null;
+    }
+
+    private function wasKnownWhenResolved(?int $releaseId): bool
+    {
+        return null !== $releaseId && null !== $this->resolvedAfterRelease && $releaseId <= $this->resolvedAfterRelease;
     }
 }

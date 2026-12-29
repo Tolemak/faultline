@@ -298,6 +298,7 @@ textarea { font-family: var(--font-mono); resize: vertical; }
 .issue__title { font-weight: 600; color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
 .issue__title:hover { color: var(--pen); }
 .issue__culprit { color: var(--ink-soft); font: 0.8rem var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.issue__state { color: var(--accent); font: 600 0.75rem var(--font-mono); }
 .issue .trace--small, .issue__stats { grid-column: 2; }
 .issue__stats { display: flex; gap: 1.25rem; margin: 0; }
 .issue__stats div { display: grid; }

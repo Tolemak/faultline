@@ -25,7 +25,8 @@ Contract tests run the official SDKs' serializers against the endpoints: `sentry
 ## Domain
 
 - `Project`: name, slug, public key (rotatable), allowed origins, retention days (default 30).
-- `Issue`: project, fingerprint hash, title, culprit, level, status (`unresolved`, `resolved`, `ignored`), first/last seen, event count, last release.
+- `Issue`: project, fingerprint hash, title, culprit, level, status (`unresolved`, `resolved`, `ignored`), first/last seen, event count, last release, the newest release known when it was resolved in the next release.
+- `ProjectRelease`: project, version. Ids follow the order in which the project first saw the releases; purge keeps them.
 - `Event`: issue, event id (uuid, unique per project), received at, level, environment, release, platform, message, exception + stack trace, tags, contexts, request (all JSONB, scrubbed).
 - `IssueDailyCount`: issue, day, count. Feeds sparklines without scanning events.
 - `User`: single admin, created from the console.
@@ -38,7 +39,7 @@ Ingest only validates, authenticates and dispatches. The worker normalizes, scru
 2. Exception chain: type + in-app frames (module/function or file/function, no line numbers). Falls back to all frames when none are in-app.
 3. Message template (`logentry.message`, else `message`) with numbers, uuids, hex and quoted strings replaced.
 
-SHA-256 of the parts → `Issue`. A new event on a resolved issue reopens it as a regression.
+SHA-256 of the parts → `Issue`. A new event on a resolved issue reopens it as a regression. An issue [resolved in the next release](resolving-issues.md) stays closed for events from releases known at that moment.
 
 ## Scrubbing
 
@@ -48,7 +49,7 @@ Before anything is stored: keys matching `password|passwd|secret|token|api_?key|
 
 - Login (throttled, CSRF), then projects list with 24h sparkline and open issue counts.
 - Issues per project: filters (status, level, environment, release), search in title/culprit, sort by last seen / events / first seen. Paginated.
-- Issue detail: stack trace with in-app frames highlighted and others collapsed, tags breakdown, contexts, request, event pager, resolve / ignore / reopen via Turbo.
+- Issue detail: stack trace with in-app frames highlighted and others collapsed, tags breakdown, contexts, request, event pager, resolve / resolve in the next release / ignore / reopen via Turbo.
 - Project settings: DSN, key rotation, allowed origins, retention, setup snippets for PHP/Symfony, Node, browser and Python.
 - PL/EN everywhere (Symfony Translation, `tolemak-lang` event), light/dark via `tolemak-bar` (`assets/tolemak-bar/tolemak-bar.js`, keep it byte-identical with the other apps).
 - Look: a seismograph. Event rate drawn as a recorder trace, levels as magnitudes, graph-paper grid in light mode, dark phosphor in dark mode. Own character, same bottom bar as the rest of the family.

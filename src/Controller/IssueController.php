@@ -10,6 +10,7 @@ use App\Query\EventQuery;
 use App\Query\IssueCriteria;
 use App\Query\IssueQuery;
 use App\Repository\IssueRepository;
+use App\Repository\ProjectReleaseRepository;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bridge\Doctrine\Attribute\MapEntity;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -26,6 +27,7 @@ final class IssueController extends AbstractController
     public function __construct(
         private readonly IssueRepository $issues,
         private readonly EventQuery $events,
+        private readonly ProjectReleaseRepository $releases,
     ) {
     }
 
@@ -67,6 +69,7 @@ final class IssueController extends AbstractController
 
         match ($request->request->all()['action'] ?? null) {
             'resolve' => $issue->resolve(),
+            'resolve_next_release' => $issue->resolveInNextRelease($this->releases->latestId($project)),
             'ignore' => $issue->ignore(),
             'reopen' => $issue->reopen(),
             default => throw new BadRequestHttpException('Unknown action.'),

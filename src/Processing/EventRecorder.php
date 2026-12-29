@@ -11,6 +11,7 @@ use App\Notification\IssueChange;
 use App\Repository\EventRepository;
 use App\Repository\IssueDailyCountRepository;
 use App\Repository\IssueRepository;
+use App\Repository\ProjectReleaseRepository;
 use Doctrine\ORM\EntityManagerInterface;
 
 final readonly class EventRecorder
@@ -20,6 +21,7 @@ final readonly class EventRecorder
         private IssueRepository $issues,
         private EventRepository $events,
         private IssueDailyCountRepository $dailyCounts,
+        private ProjectReleaseRepository $releases,
     ) {
     }
 
@@ -30,6 +32,7 @@ final readonly class EventRecorder
                 return null;
             }
 
+            $releaseId = null === $event->release ? null : $this->releases->register($project, $event->release);
             $issue = $this->issues->findOneByFingerprint($project, $fingerprint);
             $change = null;
             if (null === $issue) {
@@ -38,7 +41,7 @@ final readonly class EventRecorder
                 $change = IssueChange::New;
             }
 
-            if ($issue->recordEvent($summary->title, $summary->culprit, $event->level, $event->release, $event->occurredAt)) {
+            if ($issue->recordEvent($summary->title, $summary->culprit, $event->level, $event->release, $event->occurredAt, $releaseId)) {
                 $change = IssueChange::Regression;
             }
 

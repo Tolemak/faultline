@@ -191,6 +191,60 @@ final class IssuePagesTest extends WebTestCase
         self::assertSame(IssueStatus::Unresolved, $this->reload($issue)->getStatus());
     }
 
+    public function testResolvesInTheNextRelease(): void
+    {
+        $this->seedIssues();
+        $issue = $this->issue('Queue full');
+        $this->client->request('GET', '/projects/shop/issues/'.$issue->getId());
+
+        $this->client->submitForm('Resolve in the next release');
+
+        self::assertResponseRedirects('/projects/shop/issues/'.$issue->getId());
+        $this->client->followRedirect();
+        self::assertSelectorTextSame('.status__label', 'Resolved in the next release');
+        self::assertSelectorExists('#issue-status button[value=reopen]');
+        self::assertTrue($this->reload($issue)->isResolvedInNextRelease());
+
+        $crawler = $this->client->request('GET', '/projects/shop/issues?status=resolved');
+        self::assertSame(['Queue full'], $this->titles($crawler));
+        self::assertSelectorTextSame('.issue__state', 'Resolved in the next release');
+    }
+
+    public function testListsPlainlyResolvedIssuesWithoutTheReleaseState(): void
+    {
+        $this->seedIssues();
+        $this->issue('Queue full')->resolve();
+        $this->flush();
+
+        $crawler = $this->client->request('GET', '/projects/shop/issues?status=resolved');
+
+        self::assertSame(['Queue full'], $this->titles($crawler));
+        self::assertSelectorNotExists('.issue__state');
+    }
+
+    public function testRejectsForgedNextReleaseResolves(): void
+    {
+        $this->seedIssues();
+        $issue = $this->issue('Queue full');
+
+        $this->client->request('POST', '/projects/shop/issues/'.$issue->getId().'/status', ['action' => 'resolve_next_release', '_token' => 'forged']);
+
+        self::assertResponseStatusCodeSame(403);
+        self::assertSame(IssueStatus::Unresolved, $this->reload($issue)->getStatus());
+    }
+
+    public function testCannotResolveIssuesThroughAnotherProject(): void
+    {
+        $other = self::createProject(self::getContainer(), 'Other');
+        self::seedEvent(self::getContainer(), $other, ['message' => 'Elsewhere']);
+        $issue = $this->issue('Elsewhere');
+
+        $this->client->request('POST', '/projects/shop/issues/'.$issue->getId().'/status', ['action' => 'resolve_next_release']);
+
+        self::assertResponseStatusCodeSame(404);
+        self::assertSame(IssueStatus::Unresolved, $this->reload($issue)->getStatus());
+    }
+
     public function testRejectsForgedStatusChanges(): void
     {
         $this->seedIssues();

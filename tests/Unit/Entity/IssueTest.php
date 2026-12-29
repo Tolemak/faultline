@@ -49,6 +49,55 @@ final class IssueTest extends TestCase
         self::assertSame(IssueStatus::Unresolved, $issue->getStatus());
     }
 
+    public function testStaysResolvedForReleasesKnownWhenResolvedInTheNextOne(): void
+    {
+        $issue = $this->issue();
+        $issue->resolveInNextRelease(5);
+        self::assertTrue($issue->isResolvedInNextRelease());
+
+        self::assertFalse($issue->recordEvent('t', null, Level::Error, 'v4', new \DateTimeImmutable('2026-09-03'), 4));
+        self::assertFalse($issue->recordEvent('t', null, Level::Error, 'v5', new \DateTimeImmutable('2026-09-04'), 5));
+        self::assertSame(IssueStatus::Resolved, $issue->getStatus());
+        self::assertNull($issue->getRegressedAt());
+        self::assertEquals(new \DateTimeImmutable('2026-09-04'), $issue->getLastSeen());
+
+        self::assertTrue($issue->recordEvent('t', null, Level::Error, 'v1', new \DateTimeImmutable('2026-09-05'), 6));
+        self::assertSame(IssueStatus::Unresolved, $issue->getStatus());
+        self::assertFalse($issue->isResolvedInNextRelease());
+        self::assertEquals(new \DateTimeImmutable('2026-09-05'), $issue->getRegressedAt());
+    }
+
+    public function testEventsWithoutAReleaseReopenIssuesResolvedInTheNextOne(): void
+    {
+        $issue = $this->issue();
+        $issue->resolveInNextRelease(5);
+
+        self::assertTrue($issue->recordEvent('t', null, Level::Error, null, new \DateTimeImmutable('2026-09-03')));
+        self::assertSame(IssueStatus::Unresolved, $issue->getStatus());
+    }
+
+    public function testAnyReleaseReopensWhenNoneWasKnown(): void
+    {
+        $issue = $this->issue();
+        $issue->resolveInNextRelease(0);
+
+        self::assertTrue($issue->recordEvent('t', null, Level::Error, 'v1', new \DateTimeImmutable('2026-09-03'), 1));
+    }
+
+    public function testOtherStatusChangesForgetTheNextRelease(): void
+    {
+        foreach (['resolve', 'ignore', 'reopen'] as $action) {
+            $issue = $this->issue();
+            $issue->resolveInNextRelease(5);
+            match ($action) {
+                'resolve' => $issue->resolve(),
+                'ignore' => $issue->ignore(),
+                'reopen' => $issue->reopen(),
+            };
+            self::assertFalse($issue->isResolvedInNextRelease(), $action);
+        }
+    }
+
     public function testTracksNotifications(): void
     {
         $issue = $this->issue();
