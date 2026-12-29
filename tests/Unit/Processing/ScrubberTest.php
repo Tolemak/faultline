@@ -232,6 +232,35 @@ final class ScrubberTest extends TestCase
         self::assertTrue(str_repeat($repeated, intdiv(1_048_576, \strlen($repeated))).str_replace('abc', Scrubber::FILTERED, $end) === $process->getOutput(), 'Only the token may change.');
     }
 
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function digitGroupBodies(): iterable
+    {
+        yield 'single spaces' => ['', '1 ', 'x 4111 1111 1111 1111'];
+        yield 'double spaces' => ['', '1  ', 'x 4111 1111 1111 1111'];
+        yield 'form body' => ['q=', '1+', 'x&card=4111+1111+1111+1111'];
+        yield 'encoded spaces' => ['q=', '1%20', 'x&card=4111+1111+1111+1111'];
+        yield 'escaped JSON spaces' => ['{"q":"', '1\u0020', 'x","card":"4111\u00201111\u00201111\u00201111'];
+    }
+
+    #[DataProvider('digitGroupBodies')]
+    public function testMegabyteOfDigitGroupsIsMaskedWithinTheWorkerMemoryLimit(string $start, string $repeated, string $end): void
+    {
+        $count = intdiv(1_048_576, \strlen($repeated));
+        $autoload = var_export(\dirname(__DIR__, 3).'/vendor/autoload.php', true);
+        $body = \sprintf('%s.str_repeat(%s, %d).%s', var_export($start, true), var_export($repeated, true), $count, var_export($end, true));
+        // The worker has 64M, about 20M of which the application takes before the event.
+        $process = new PhpProcess("<?php ini_set('memory_limit', '32M'); require $autoload; echo (new App\\Processing\\Scrubber())->scrubBody($body);", timeout: 60);
+
+        $process->run();
+
+        self::assertSame(0, $process->getExitCode(), substr($process->getOutput().$process->getErrorOutput(), -500));
+        $stored = $process->getOutput();
+        self::assertSame('[card]', substr($stored, -6));
+        self::assertTrue(str_starts_with($stored, $start.str_repeat($repeated, $count)), 'The text before the card must stay unchanged.');
+    }
+
     public function testScrubsAWholeEvent(): void
     {
         $event = EventFactory::normalized([
