@@ -4,12 +4,17 @@ declare(strict_types=1);
 
 namespace App\Processing;
 
+/**
+ * @phpstan-import-type Breadcrumb from NormalizedEvent
+ */
 final class Scrubber
 {
     public const string FILTERED = '[filtered]';
 
     private const string SENSITIVE_KEY = '/password|passwd|secret|token|api[-_]?key|(?<![a-zA-Z\d])auth(?![a-zA-Z\d])|authori[sz]ation|basic[-_]?auth|bearer|cookie|session|csrf|dsn|private/i';
     private const array DROPPED_HEADERS = ['authorization', 'cookie', 'set-cookie', 'proxy-authorization', 'x-forwarded-for', 'x-real-ip', 'forwarded', 'cf-connecting-ip', 'true-client-ip'];
+    private const array URL_KEYS = ['url', 'from', 'to'];
+    private const array QUERY_KEYS = ['query', 'query_string', 'http.query', 'http.fragment'];
     private const string FORM_BODY = '/^\s*+[^\s"{<=]*+=/';
     private const string JSON_BODY = '/^(?:\xEF\xBB\xBF)?\s*+[{\[]/';
 
@@ -31,6 +36,7 @@ final class Scrubber
             request: null === $event->request ? null : $this->scrubRequest($event->request),
             user: null === $event->user ? null : $this->scrubMap($event->user),
             extra: $this->scrubMap($event->extra),
+            breadcrumbs: array_map($this->scrubBreadcrumb(...), $event->breadcrumbs),
             fingerprint: $event->fingerprint,
         );
     }
@@ -255,6 +261,51 @@ final class Scrubber
         }
 
         return $scrubbed;
+    }
+
+    /**
+     * @param Breadcrumb $breadcrumb
+     *
+     * @return Breadcrumb
+     */
+    private function scrubBreadcrumb(array $breadcrumb): array
+    {
+        $breadcrumb['type'] = null === $breadcrumb['type'] ? null : $this->scrubString($breadcrumb['type']);
+        $breadcrumb['category'] = null === $breadcrumb['category'] ? null : $this->scrubString($breadcrumb['category']);
+        $breadcrumb['message'] = null === $breadcrumb['message'] ? null : $this->scrubString($breadcrumb['message']);
+        $breadcrumb['data'] = $this->scrubBreadcrumbData($breadcrumb['data']);
+
+        return $breadcrumb;
+    }
+
+    /**
+     * @param array<mixed> $data
+     *
+     * @return array<string, mixed>
+     */
+    private function scrubBreadcrumbData(array $data): array
+    {
+        $scrubbed = [];
+        $repeats = [];
+        foreach ($data as $key => $value) {
+            $scrubbed[$this->scrubKey($key, $scrubbed, $repeats)] = $this->scrubBreadcrumbValue(strtolower((string) $key), $value);
+        }
+
+        return $scrubbed;
+    }
+
+    private function scrubBreadcrumbValue(string $key, mixed $value): mixed
+    {
+        $isQuery = \in_array($key, self::QUERY_KEYS, true);
+
+        return match (true) {
+            $this->isSensitiveKey($key) => self::FILTERED,
+            $isQuery && \is_string($value) => $this->scrubQueryString($value),
+            $isQuery && \is_array($value) => $this->scrubQueryArray($value),
+            \is_array($value) => $this->scrubBreadcrumbData($value),
+            \is_string($value) && \in_array($key, self::URL_KEYS, true) => $this->scrubUrl($value),
+            default => $this->scrub($value),
+        };
     }
 
     /**

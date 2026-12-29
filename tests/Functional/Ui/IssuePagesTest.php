@@ -15,6 +15,8 @@ use App\Tests\Support\ProjectFixtures;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use Symfony\Component\BrowserKit\Cookie;
+use Symfony\Component\DomCrawler\Crawler;
 
 final class IssuePagesTest extends WebTestCase
 {
@@ -158,6 +160,65 @@ final class IssuePagesTest extends WebTestCase
 
         self::assertSelectorTextContains('.message', 'Plain log line');
         self::assertSelectorNotExists('.exception');
+        self::assertSelectorNotExists('.trail');
+    }
+
+    public function testShowsBreadcrumbsAfterTheStackTrace(): void
+    {
+        $crawler = $this->openIssueWithBreadcrumbs([
+            ['timestamp' => 1790499998.75, 'category' => 'fetch', 'level' => 'warning', 'message' => 'Slow answer', 'data' => ['url' => 'https://shop.example.com/pay?token=abc']],
+            ['type' => 'navigation'],
+        ]);
+
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('.exception + details.trail[open]');
+        self::assertSelectorTextContains('.trail summary h3', 'Breadcrumbs');
+        self::assertCount(2, $crawler->filter('.trail__item'));
+        $first = $crawler->filter('.trail__item')->first();
+        self::assertSame('-1.500 s', $first->filter('time')->text());
+        self::assertSame('2026-09-27T09:06:38.750+00:00', $first->filter('time')->attr('datetime'));
+        self::assertSame('Warning', $first->filter('.trail__level')->text());
+        self::assertSame('fetch', $first->filter('.trail__category')->text());
+        self::assertSame('Slow answer', $first->filter('.trail__message')->text());
+        self::assertSame('{"url":"https://shop.example.com/pay?token=[filtered]"}', $first->filter('.trail__data')->text());
+        $last = $crawler->filter('.trail__item')->last();
+        self::assertSame('—', $last->filter('.trail__time')->text());
+        self::assertSame('navigation', $last->filter('.trail__category')->text());
+        self::assertCount(0, $last->filter('time, .trail__message, .trail__data'));
+    }
+
+    public function testCollapsesMoreThanTenBreadcrumbs(): void
+    {
+        $this->openIssueWithBreadcrumbs(array_fill(0, 10, ['message' => 'step']));
+        self::assertSelectorExists('details.trail[open]');
+
+        $this->openIssueWithBreadcrumbs(array_fill(0, 11, ['message' => 'step']));
+        self::assertSelectorExists('details.trail');
+        self::assertSelectorNotExists('details.trail[open]');
+        self::assertSelectorTextContains('.trail summary', '11');
+    }
+
+    public function testEscapesHtmlInBreadcrumbs(): void
+    {
+        $html = '<b onclick="alert(1)">x</b>';
+
+        $crawler = $this->openIssueWithBreadcrumbs([['category' => $html, 'message' => $html, 'data' => [$html => $html]]]);
+
+        self::assertSelectorNotExists('.trail b');
+        self::assertSame($html, $crawler->filter('.trail__category')->text());
+        self::assertSame($html, $crawler->filter('.trail__message')->text());
+        self::assertStringContainsString('<b onclick=', $crawler->filter('.trail__data')->text());
+    }
+
+    public function testShowsBreadcrumbsInPolish(): void
+    {
+        $this->client->getCookieJar()->set(new Cookie('faultline_lang', 'pl'));
+
+        $this->openIssueWithBreadcrumbs([['timestamp' => 1790499998.75, 'level' => 'warning', 'message' => 'Slow answer']]);
+
+        self::assertSelectorTextContains('.trail summary h3', 'Okruszki');
+        self::assertSelectorTextSame('.trail time', '-1,500 s');
+        self::assertSelectorTextSame('.trail__level', 'Ostrzeżenie');
     }
 
     public function testChangesStatusThroughTurboStreams(): void
@@ -227,6 +288,22 @@ final class IssuePagesTest extends WebTestCase
         self::assertResponseStatusCodeSame(404);
     }
 
+    /**
+     * @param list<array<string, mixed>> $breadcrumbs
+     */
+    private function openIssueWithBreadcrumbs(array $breadcrumbs): Crawler
+    {
+        $title = 'With '.str_repeat('x', \count($breadcrumbs));
+        self::seedEvent(
+            self::getContainer(),
+            $this->project,
+            self::exceptionEvent('Error', $title, 'pay'.\count($breadcrumbs), ['timestamp' => 1790500000.25, 'breadcrumbs' => ['values' => $breadcrumbs]]),
+            new \DateTimeImmutable('2026-09-27 12:00:00'),
+        );
+
+        return $this->client->request('GET', '/projects/shop/issues/'.$this->issue('Error: '.$title)->getId());
+    }
+
     private function seedIssues(): void
     {
         $container = self::getContainer();
@@ -239,7 +316,7 @@ final class IssuePagesTest extends WebTestCase
     /**
      * @return list<string>
      */
-    private function titles(\Symfony\Component\DomCrawler\Crawler $crawler): array
+    private function titles(Crawler $crawler): array
     {
         return $crawler->filter('.issue__title')->each(static fn ($node): string => $node->text());
     }

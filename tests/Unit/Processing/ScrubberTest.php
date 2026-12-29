@@ -303,6 +303,51 @@ final class ScrubberTest extends TestCase
         self::assertSame(['private' => Scrubber::FILTERED, 'note' => 'ok'], $scrubbed->extra);
     }
 
+    public function testBreadcrumbsAreStoredWithoutSecrets(): void
+    {
+        $event = EventFactory::normalized(['breadcrumbs' => [
+            [
+                'type' => 'card 4111111111111111',
+                'category' => 'pay 4111111111111111',
+                'message' => 'Paid with 4111 1111 1111 1111 to DE89370400440532013000',
+                'data' => [
+                    'password' => 'hunter2',
+                    'URL' => 'https://shop.example.com/pay?token=abc&step=2#access_token=def',
+                    'from' => '/login?session=s1',
+                    'to' => '/cart?page=2',
+                    'http.query' => 'api_key=abc&card=4111+1111+1111+1111',
+                    'http.fragment' => '/done?token=abc',
+                    'query_string' => [['token', 'abc'], ['page', '2']],
+                    'request' => ['url' => '/pay?token=abc', 'headers' => ['Authorization' => 'Bearer abc'], 'card' => 4111111111111111],
+                    '4111111111111111' => 'card as a key',
+                    'note' => 'IBAN DE89370400440532013000',
+                    'status_code' => 200,
+                ],
+            ],
+            ['data' => []],
+        ]]);
+
+        $breadcrumbs = (new Scrubber())->scrubEvent($event)->breadcrumbs;
+
+        self::assertSame('card [card]', $breadcrumbs[0]['type']);
+        self::assertSame('pay [card]', $breadcrumbs[0]['category']);
+        self::assertSame('Paid with [card] to [iban]', $breadcrumbs[0]['message']);
+        self::assertSame([
+            'password' => Scrubber::FILTERED,
+            'URL' => 'https://shop.example.com/pay?token=[filtered]&step=2#access_token=[filtered]',
+            'from' => '/login?session=[filtered]',
+            'to' => '/cart?page=2',
+            'http.query' => 'api_key=[filtered]&card=[card]',
+            'http.fragment' => '/done?token=[filtered]',
+            'query_string' => [['token', Scrubber::FILTERED], ['page', '2']],
+            'request' => ['url' => '/pay?token=[filtered]', 'headers' => ['Authorization' => Scrubber::FILTERED], 'card' => '[card]'],
+            '[card]' => 'card as a key',
+            'note' => 'IBAN [iban]',
+            'status_code' => 200,
+        ], $breadcrumbs[0]['data']);
+        self::assertSame($event->breadcrumbs[1], $breadcrumbs[1]);
+    }
+
     public function testScrubsArrayQueryStringsAndKeepsEmptyParts(): void
     {
         $event = EventFactory::normalized(['request' => ['query_string' => ['token' => 'x', 'q' => 'y'], 'headers' => ['Cookie' => 'a']]]);

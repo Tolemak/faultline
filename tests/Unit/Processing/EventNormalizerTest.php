@@ -148,6 +148,7 @@ final class EventNormalizerTest extends TestCase
         yield 'iso string' => ['2026-09-27T10:00:00Z', '2026-09-27 10:00:00'];
         yield 'numeric string' => ['1790500000', '2026-09-27 09:06:40'];
         yield 'integer' => [1790500000, '2026-09-27 09:06:40'];
+        yield 'empty string' => ['', '2026-09-27 12:00:00'];
         yield 'garbage' => ['yesterday-ish', '2026-09-27 12:00:00'];
         yield 'too old' => [100, '2026-09-27 12:00:00'];
         yield 'future' => [1990000000, '2026-09-27 12:00:00'];
@@ -158,6 +159,109 @@ final class EventNormalizerTest extends TestCase
     public function testParsesTimestamps(mixed $timestamp, string $expected): void
     {
         self::assertSame($expected, EventFactory::normalized(['timestamp' => $timestamp])->occurredAt->format('Y-m-d H:i:s'));
+    }
+
+    public function testReadsBreadcrumbsInBothShapesInTheOrderTheyWereSent(): void
+    {
+        $sent = [
+            ['timestamp' => 1790499998.75, 'type' => 'http', 'category' => 'fetch', 'level' => 'warning', 'message' => 'Slow answer', 'data' => ['method' => 'GET', 'status_code' => 200, 'cached' => false, 'tags' => ['a', 'b']]],
+            ['timestamp' => 1790500000.5, 'category' => 'ui.click'],
+        ];
+        $stored = [
+            ['timestamp' => '2026-09-27T09:06:38.750+00:00', 'offset' => -1.5, 'type' => 'http', 'category' => 'fetch', 'level' => 'warning', 'message' => 'Slow answer', 'data' => ['method' => 'GET', 'status_code' => 200, 'cached' => false, 'tags' => ['a', 'b']]],
+            ['timestamp' => '2026-09-27T09:06:40.500+00:00', 'offset' => 0.25, 'type' => null, 'category' => 'ui.click', 'level' => 'info', 'message' => null, 'data' => []],
+        ];
+
+        self::assertSame($stored, EventFactory::normalized(['timestamp' => 1790500000.25, 'breadcrumbs' => ['values' => $sent]])->breadcrumbs);
+        self::assertSame($stored, EventFactory::normalized(['timestamp' => 1790500000.25, 'breadcrumbs' => $sent])->breadcrumbs);
+    }
+
+    public function testKeepsFractionsOfASecondInTextTimestamps(): void
+    {
+        $event = EventFactory::normalized(['timestamp' => '2026-09-27T10:00:00.500000Z', 'breadcrumbs' => [['timestamp' => '2026-09-27T09:59:59.250000Z']]]);
+
+        self::assertSame(-1.25, $event->breadcrumbs[0]['offset']);
+    }
+
+    public function testKeepsTheLastBreadcrumbsAndCutsTheirTexts(): void
+    {
+        $sent = [];
+        for ($i = 0; $i < 60; ++$i) {
+            $sent[] = ['message' => 'step '.$i];
+        }
+        $sent[] = ['message' => str_repeat('m', 2000), 'category' => str_repeat('c', 100), 'type' => str_repeat('t', 100), 'data' => ['body' => str_repeat('b', 2000), str_repeat('k', 300) => 1]];
+
+        $breadcrumbs = EventFactory::normalized(['breadcrumbs' => $sent])->breadcrumbs;
+
+        self::assertCount(50, $breadcrumbs);
+        self::assertSame('step 11', $breadcrumbs[0]['message']);
+        self::assertSame(str_repeat('m', 1024), $breadcrumbs[49]['message']);
+        self::assertSame(str_repeat('c', 64), $breadcrumbs[49]['category']);
+        self::assertSame(str_repeat('t', 64), $breadcrumbs[49]['type']);
+        self::assertSame(['body' => str_repeat('b', 1024), str_repeat('k', 200) => 1], $breadcrumbs[49]['data']);
+    }
+
+    public function testLimitsBreadcrumbDataInDepthAndInTheNumberOfItemsOfAllLevels(): void
+    {
+        $breadcrumbs = EventFactory::normalized(['breadcrumbs' => [
+            ['data' => ['a' => ['b' => ['c' => ['d' => 1], 'text' => 'kept']]]],
+            ['data' => ['list' => range(1, 80), 'after' => 1]],
+        ]])->breadcrumbs;
+
+        self::assertSame(['a' => ['b' => ['c' => '…', 'text' => 'kept']]], $breadcrumbs[0]['data']);
+        self::assertSame(['list' => range(1, 49)], $breadcrumbs[1]['data']);
+    }
+
+    /**
+     * @return iterable<string, array{mixed}>
+     */
+    public static function unreadableBreadcrumbs(): iterable
+    {
+        yield 'text' => ['bad'];
+        yield 'number' => [5];
+        yield 'map' => [['message' => 'x']];
+        yield 'values as text' => [['values' => 'bad']];
+        yield 'values as a map' => [['values' => ['a' => ['message' => 'x']]]];
+        yield 'list without maps' => [['x', 5, null]];
+    }
+
+    #[DataProvider('unreadableBreadcrumbs')]
+    public function testIgnoresUnreadableBreadcrumbs(mixed $breadcrumbs): void
+    {
+        $event = EventFactory::normalized(['message' => 'Boom', 'breadcrumbs' => $breadcrumbs]);
+
+        self::assertSame('Boom', $event->message);
+        self::assertSame([], $event->breadcrumbs);
+    }
+
+    public function testReplacesBreadcrumbFieldsOfAWrongType(): void
+    {
+        $event = EventFactory::normalized(['breadcrumbs' => [['timestamp' => ['x'], 'type' => ['x'], 'category' => null, 'level' => 5, 'message' => ['x'], 'data' => 'x']]]);
+
+        self::assertSame([['timestamp' => null, 'offset' => null, 'type' => null, 'category' => null, 'level' => 'info', 'message' => null, 'data' => []]], $event->breadcrumbs);
+    }
+
+    /**
+     * @return iterable<string, array{mixed}>
+     */
+    public static function unreadableTimestamps(): iterable
+    {
+        yield 'missing' => [null];
+        yield 'empty' => [''];
+        yield 'garbage' => ['yesterday-ish'];
+        yield 'too old' => [100];
+        yield 'future' => [1990000000];
+        yield 'infinite' => [\INF];
+    }
+
+    #[DataProvider('unreadableTimestamps')]
+    public function testBreadcrumbWithAnUnreadableTimestampHasNoTime(mixed $timestamp): void
+    {
+        $breadcrumb = EventFactory::normalized(['breadcrumbs' => [['timestamp' => $timestamp, 'message' => 'kept']]])->breadcrumbs[0];
+
+        self::assertNull($breadcrumb['timestamp']);
+        self::assertNull($breadcrumb['offset']);
+        self::assertSame('kept', $breadcrumb['message']);
     }
 
     public function testTruncatesLongStrings(): void

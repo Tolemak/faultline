@@ -99,6 +99,38 @@ final class ProcessEventHandlerTest extends KernelTestCase
         self::assertSame(['note' => ['nested' => 'xy']], $event->getExtra());
     }
 
+    public function testStoresScrubbedBreadcrumbs(): void
+    {
+        $this->process('a0000000000000000000000000000001', [
+            'message' => 'Boom',
+            'timestamp' => 1790496000.123,
+            'breadcrumbs' => ['values' => [
+                ['timestamp' => 1790495999.5, 'type' => 'http', 'category' => 'fetch', 'data' => ['url' => 'https://shop.example.com/pay?token=abc', 'secret' => 'x']],
+                ['message' => 'Card 4111 1111 1111 1111 declined', 'level' => 'error'],
+            ]],
+        ]);
+        $this->process('a0000000000000000000000000000002', ['message' => 'Boom']);
+        $this->entityManager->clear();
+
+        $events = $this->entityManager->getRepository(Event::class)->findBy([], ['id' => 'ASC']);
+        self::assertEquals([
+            ['timestamp' => '2026-09-27T07:59:59.500+00:00', 'offset' => -0.623, 'type' => 'http', 'category' => 'fetch', 'level' => 'info', 'message' => null, 'data' => ['url' => 'https://shop.example.com/pay?token=[filtered]', 'secret' => Scrubber::FILTERED]],
+            ['timestamp' => null, 'offset' => null, 'type' => null, 'category' => null, 'level' => 'error', 'message' => 'Card [card] declined', 'data' => []],
+        ], $events[0]->getBreadcrumbs());
+        self::assertSame([], $events[1]->getBreadcrumbs());
+    }
+
+    public function testBreadcrumbsColumnIsEmptyForRowsWrittenWithoutIt(): void
+    {
+        $this->process('a0000000000000000000000000000001', ['message' => 'Boom', 'breadcrumbs' => [['message' => 'step']]]);
+        $this->entityManager->getConnection()->executeStatement('UPDATE event SET breadcrumbs = DEFAULT');
+        $this->entityManager->clear();
+
+        $events = $this->entityManager->getRepository(Event::class)->findAll();
+        self::assertCount(1, $events);
+        self::assertSame([], $events[0]->getBreadcrumbs());
+    }
+
     public function testGroupsSimilarEventsIntoOneIssue(): void
     {
         $this->process('a0000000000000000000000000000001', $this->exceptionPayload(10));

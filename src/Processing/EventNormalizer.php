@@ -6,6 +6,9 @@ namespace App\Processing;
 
 use App\Enum\Level;
 
+/**
+ * @phpstan-import-type Breadcrumb from NormalizedEvent
+ */
 final class EventNormalizer
 {
     private const int MAX_EXCEPTIONS = 10;
@@ -13,6 +16,10 @@ final class EventNormalizer
     private const int MAX_CONTEXT_LINES = 10;
     private const int MAX_TAGS = 100;
     private const int MAX_FINGERPRINT_PARTS = 20;
+    private const int MAX_BREADCRUMBS = 50;
+    private const int MAX_DATA_ITEMS = 50;
+    private const int MAX_DATA_DEPTH = 3;
+    private const string TOO_DEEP = '…';
     private const int EARLIEST_TIMESTAMP = 946684800;
     private const int MAX_CLOCK_SKEW = 3600;
 
@@ -23,10 +30,11 @@ final class EventNormalizer
     {
         $payload = self::storable($payload);
         [$message, $template] = $this->message($payload);
+        $occurredAt = $this->timestamp($payload['timestamp'] ?? null, $receivedAt) ?? $receivedAt;
 
         return new NormalizedEvent(
             eventId: $eventId,
-            occurredAt: $this->timestamp($payload['timestamp'] ?? null, $receivedAt),
+            occurredAt: $occurredAt,
             level: Level::fromSentry($payload['level'] ?? null),
             platform: Text::of($payload['platform'] ?? null, 64) ?? 'other',
             environment: Text::of($payload['environment'] ?? null, 64),
@@ -40,26 +48,32 @@ final class EventNormalizer
             request: $this->request($payload['request'] ?? null),
             user: $this->user($payload['user'] ?? null),
             extra: $this->map($payload['extra'] ?? null),
+            breadcrumbs: $this->breadcrumbs($payload['breadcrumbs'] ?? null, $occurredAt, $receivedAt),
             fingerprint: $this->fingerprint($payload['fingerprint'] ?? null),
         );
     }
 
-    private function timestamp(mixed $value, \DateTimeImmutable $receivedAt): \DateTimeImmutable
+    private function timestamp(mixed $value, \DateTimeImmutable $receivedAt): ?\DateTimeImmutable
     {
         $timestamp = match (true) {
             \is_int($value), \is_float($value) => (float) $value,
             \is_string($value) && is_numeric($value) => (float) $value,
-            \is_string($value) => false !== ($parsed = strtotime($value)) ? (float) $parsed : null,
+            \is_string($value) && '' !== $value => false !== ($parsed = date_create_immutable($value)) ? self::seconds($parsed) : null,
             default => null,
         };
 
         if (null === $timestamp || $timestamp < self::EARLIEST_TIMESTAMP || $timestamp > $receivedAt->getTimestamp() + self::MAX_CLOCK_SKEW) {
-            return $receivedAt;
+            return null;
         }
 
         $date = \DateTimeImmutable::createFromFormat('U.u', \sprintf('%.6F', $timestamp));
 
-        return false === $date ? $receivedAt : $date->setTimezone($receivedAt->getTimezone());
+        return false === $date ? null : $date->setTimezone($receivedAt->getTimezone());
+    }
+
+    private static function seconds(\DateTimeImmutable $date): float
+    {
+        return (float) $date->format('U.u');
     }
 
     /**
@@ -95,15 +109,8 @@ final class EventNormalizer
      */
     private function exceptions(mixed $value): array
     {
-        if (\is_array($value) && \is_array($value['values'] ?? null)) {
-            $value = $value['values'];
-        }
-        if (!\is_array($value) || !array_is_list($value)) {
-            return [];
-        }
-
         $exceptions = [];
-        foreach (\array_slice($value, -self::MAX_EXCEPTIONS) as $exception) {
+        foreach (\array_slice($this->values($value), -self::MAX_EXCEPTIONS) as $exception) {
             if (!\is_array($exception)) {
                 continue;
             }
@@ -119,6 +126,85 @@ final class EventNormalizer
         }
 
         return $exceptions;
+    }
+
+    /**
+     * Reads both shapes the protocol allows: a plain list and a list under "values".
+     *
+     * @return list<mixed>
+     */
+    private function values(mixed $value): array
+    {
+        if (\is_array($value) && \is_array($value['values'] ?? null)) {
+            $value = $value['values'];
+        }
+
+        return \is_array($value) && array_is_list($value) ? $value : [];
+    }
+
+    /**
+     * The offset is kept next to the time, because the event itself is stored with whole seconds only.
+     *
+     * @return list<Breadcrumb>
+     */
+    private function breadcrumbs(mixed $value, \DateTimeImmutable $occurredAt, \DateTimeImmutable $receivedAt): array
+    {
+        $breadcrumbs = [];
+        foreach (\array_slice($this->values($value), -self::MAX_BREADCRUMBS) as $breadcrumb) {
+            if (!\is_array($breadcrumb)) {
+                continue;
+            }
+
+            $time = $this->timestamp($breadcrumb['timestamp'] ?? null, $receivedAt);
+            $level = $breadcrumb['level'] ?? null;
+            $breadcrumbs[] = [
+                'timestamp' => $time?->format('Y-m-d\TH:i:s.vP'),
+                'offset' => null === $time ? null : round(self::seconds($time) - self::seconds($occurredAt), 3),
+                'type' => Text::of($breadcrumb['type'] ?? null, 64),
+                'category' => Text::of($breadcrumb['category'] ?? null, 64),
+                'level' => (\is_string($level) ? Level::fromSentry($level) : Level::Info)->value,
+                'message' => Text::of($breadcrumb['message'] ?? null, 1024),
+                'data' => $this->smallMap($breadcrumb['data'] ?? null),
+            ];
+        }
+
+        return $breadcrumbs;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function smallMap(mixed $value): array
+    {
+        $itemsLeft = self::MAX_DATA_ITEMS;
+
+        return $this->map(\is_array($value) ? $this->limited($value, self::MAX_DATA_DEPTH, $itemsLeft) : null);
+    }
+
+    /**
+     * Counts the items of all levels together, so nesting cannot multiply the limit.
+     *
+     * @param array<mixed> $value
+     *
+     * @return array<mixed>
+     */
+    private function limited(array $value, int $depth, int &$itemsLeft): array
+    {
+        $limited = [];
+        foreach ($value as $key => $item) {
+            if ($itemsLeft <= 0) {
+                break;
+            }
+            --$itemsLeft;
+
+            $limited[\is_string($key) ? (Text::of($key, 200) ?? '') : $key] = match (true) {
+                \is_array($item) => $depth > 1 ? $this->limited($item, $depth - 1, $itemsLeft) : self::TOO_DEEP,
+                \is_string($item) => Text::of($item, 1024) ?? '',
+                default => $item,
+            };
+        }
+
+        return $limited;
     }
 
     /**
