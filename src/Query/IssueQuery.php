@@ -143,6 +143,7 @@ final readonly class IssueQuery
             ->setParameter('project', $project)
             ->groupBy(\sprintf('e.%s', $field))
             ->orderBy($newestFirst ? 'MAX(e.receivedAt)' : 'value', $newestFirst ? 'DESC' : 'ASC')
+            ->addOrderBy('value', 'ASC')
             ->setMaxResults(50)
             ->getQuery()
             ->getArrayResult();

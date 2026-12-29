@@ -6,6 +6,8 @@ namespace App\Processing;
 
 final class Text
 {
+    private const int MIN_NUMBER_LENGTH = 6;
+
     public static function of(mixed $value, int $maxLength): ?string
     {
         $text = match (true) {
@@ -21,6 +23,22 @@ final class Text
 
         $text = trim(mb_scrub($text, 'UTF-8'));
 
-        return '' === $text ? null : mb_substr($text, 0, $maxLength);
+        return '' === $text ? null : self::cut($text, $maxLength);
+    }
+
+    /**
+     * Drops a long number that the limit would cut, because its rest is too short for the NumberMasker to recognise.
+     */
+    private static function cut(string $text, int $maxLength): string
+    {
+        $head = mb_substr($text, 0, $maxLength);
+        if (1 !== preg_match('/^[ +-]?\d/', substr($text, \strlen($head), 2))) {
+            return $head;
+        }
+
+        $kept = rtrim($head, '0..9 +-');
+        $digits = preg_match_all('/\d/', substr($head, \strlen($kept)));
+
+        return $digits < self::MIN_NUMBER_LENGTH ? $head : $kept;
     }
 }

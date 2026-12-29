@@ -107,6 +107,18 @@ final class EventNormalizerTest extends TestCase
         self::assertCount(100, $event->tags);
     }
 
+    public function testDropsALongNumberThatTheLengthLimitWouldCut(): void
+    {
+        $prefix = str_repeat('a', 188);
+        $request = EventFactory::normalized(['request' => ['headers' => [
+            'X-List' => [$prefix.'4111111111111111'],
+            'X-Text' => $prefix.'4111 1111 1111 1111',
+            'X-Year' => str_repeat('a', 197).'-2026',
+        ]]])->request;
+
+        self::assertSame(['X-List' => $prefix, 'X-Text' => $prefix, 'X-Year' => str_repeat('a', 197).'-20'], $request['headers'] ?? null);
+    }
+
     public function testJoinsHeaderValueListsAndReadsPairsOnlyByPosition(): void
     {
         $map = EventFactory::normalized(['request' => ['headers' => [
