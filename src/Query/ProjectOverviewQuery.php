@@ -78,9 +78,21 @@ final readonly class ProjectOverviewQuery
         $start = $end->setTime((int) $end->format('H'), 0)->modify(\sprintf('-%d hours', self::HOURS - 1));
 
         $rows = $this->connection->fetchAllAssociative(
-            "SELECT project_id, date_trunc('hour', received_at) AS hour, COUNT(*) AS events
-             FROM event WHERE project_id IN (:ids) AND received_at >= :start
-             GROUP BY project_id, hour",
+            <<<'SQL'
+                SELECT counted.project_id, counted.hour, SUM(counted.events) AS events
+                FROM (
+                    SELECT project_id, date_trunc('hour', received_at) AS hour, COUNT(*) AS events
+                    FROM event
+                    WHERE project_id IN (:ids) AND received_at >= :start
+                    GROUP BY project_id, date_trunc('hour', received_at)
+                    UNION ALL
+                    SELECT i.project_id, s.hour, s.count
+                    FROM issue_skipped_count s
+                    JOIN issue i ON i.id = s.issue_id
+                    WHERE i.project_id IN (:ids) AND s.hour >= :start
+                ) counted
+                GROUP BY counted.project_id, counted.hour
+                SQL,
             ['ids' => $ids, 'start' => $start->format('Y-m-d H:i:s')],
             ['ids' => ArrayParameterType::INTEGER],
         );

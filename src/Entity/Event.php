@@ -15,6 +15,8 @@ use Doctrine\ORM\Mapping as ORM;
 #[ORM\UniqueConstraint(name: 'event_project_event_id', columns: ['project_id', 'event_id'])]
 #[ORM\Index(name: 'event_issue_received_at', columns: ['issue_id', 'received_at'])]
 #[ORM\Index(name: 'event_received_at', columns: ['received_at'])]
+#[ORM\Index(name: 'event_project_environment', columns: ['project_id', 'environment'])]
+#[ORM\Index(name: 'event_project_release_received_at', columns: ['project_id', 'release', 'received_at'])]
 class Event
 {
     #[ORM\Id]

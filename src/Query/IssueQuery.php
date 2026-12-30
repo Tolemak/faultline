@@ -7,6 +7,7 @@ namespace App\Query;
 use App\Entity\Event;
 use App\Entity\Issue;
 use App\Entity\IssueDailyCount;
+use App\Entity\IssueSkippedCount;
 use App\Entity\Project;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\QueryBuilder;
@@ -49,11 +50,14 @@ final readonly class IssueQuery
     }
 
     /**
-     * @return array{environments: list<string>, releases: list<string>}
+     * The options and both filters see stored events only, so they are incomplete when "sampled" is true.
+     *
+     * @return array{sampled: bool, environments: list<string>, releases: list<string>}
      */
     public function filterOptions(Project $project): array
     {
         return [
+            'sampled' => $this->hasSkippedEvents($project),
             'environments' => $this->distinctEventValues($project, 'environment'),
             'releases' => $this->distinctEventValues($project, 'release', newestFirst: true),
         ];
@@ -127,6 +131,19 @@ final readonly class IssueQuery
         }
 
         return $builder;
+    }
+
+    private function hasSkippedEvents(Project $project): bool
+    {
+        return [] !== $this->entityManager->createQueryBuilder()
+            ->select('s.id')
+            ->from(IssueSkippedCount::class, 's')
+            ->join('s.issue', 'i')
+            ->where('i.project = :project')
+            ->setParameter('project', $project)
+            ->setMaxResults(1)
+            ->getQuery()
+            ->getArrayResult();
     }
 
     /**

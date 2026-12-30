@@ -29,7 +29,7 @@ final class TelegramNotifierTest extends TestCase
             return new MockResponse('{"ok":true}');
         });
 
-        $this->notifier($client, '123456:ABC-def_ghi', '-1001234')->notify($this->issue(), IssueChange::New);
+        self::assertTrue($this->notifier($client, '123456:ABC-def_ghi', '-1001234')->send($this->issue(), IssueChange::New));
 
         self::assertCount(1, $requests);
         [$method, $url, $body] = $requests[0];
@@ -55,7 +55,7 @@ final class TelegramNotifierTest extends TestCase
         });
 
         $issue = new Issue(new Project('Shop', 'shop', str_repeat('a', 32), new \DateTimeImmutable()), 'f', 'Boom', null, Level::Warning, new \DateTimeImmutable());
-        $this->notifier($client, '1:x', '@alerts')->notify($issue, IssueChange::Regression);
+        self::assertTrue($this->notifier($client, '1:x', '@alerts')->send($issue, IssueChange::Regression));
 
         self::assertStringContainsString('<b>Regression</b> · Shop · M3\nBoom\nhttps://', str_replace("\n", '\n', (string) json_decode($body, true, 8, \JSON_THROW_ON_ERROR)['text']));
     }
@@ -67,7 +67,7 @@ final class TelegramNotifierTest extends TestCase
         foreach ([['', ''], ['123:abc', ''], ['', '-100'], ['not a token', '-100'], ['123:abc', 'chat']] as [$token, $chat]) {
             $notifier = $this->notifier($client, $token, $chat);
             self::assertFalse($notifier->isEnabled());
-            $notifier->notify($this->issue(), IssueChange::New);
+            self::assertFalse($notifier->send($this->issue(), IssueChange::New));
         }
 
         self::assertSame(0, $client->getRequestsCount());
@@ -78,7 +78,7 @@ final class TelegramNotifierTest extends TestCase
         $logger = new LoggerSpy();
         $client = new MockHttpClient(static fn (string $method, string $url): MockResponse => throw new TransportException(\sprintf('Idle timeout reached for "%s".', $url)));
 
-        $this->notifier($client, '123456:SECRET-token', '-1', $logger)->notify($this->issue(), IssueChange::New);
+        self::assertFalse($this->notifier($client, '123456:SECRET-token', '-1', $logger)->send($this->issue(), IssueChange::New));
 
         self::assertSame([['Telegram notification failed: {reason}', ['reason' => 'Idle timeout reached for "https://api.telegram.org/bot[token]/sendMessage".']]], $logger->records);
     }
@@ -88,7 +88,7 @@ final class TelegramNotifierTest extends TestCase
         $logger = new LoggerSpy();
         $client = new MockHttpClient(new MockResponse('{"ok":false}', ['http_code' => 400]));
 
-        $this->notifier($client, '1:x', '-1', $logger)->notify($this->issue(), IssueChange::New);
+        self::assertFalse($this->notifier($client, '1:x', '-1', $logger)->send($this->issue(), IssueChange::New));
 
         self::assertSame([['Telegram notification failed: {reason}', ['reason' => 'HTTP 400']]], $logger->records);
     }

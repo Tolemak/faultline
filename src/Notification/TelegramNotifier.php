@@ -11,7 +11,7 @@ use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 
-final readonly class TelegramNotifier implements IssueNotifierInterface
+final readonly class TelegramNotifier
 {
     private const string ENDPOINT = 'https://api.telegram.org/bot%s/sendMessage';
 
@@ -29,11 +29,6 @@ final readonly class TelegramNotifier implements IssueNotifierInterface
     public function isEnabled(): bool
     {
         return 1 === preg_match('/^\d+:[A-Za-z0-9_-]+$/', $this->token) && 1 === preg_match('/^-?\d+$|^@\w+$/', $this->chatId);
-    }
-
-    public function notify(Issue $issue, IssueChange $change): void
-    {
-        $this->send($issue, $change);
     }
 
     public function send(Issue $issue, IssueChange $change): bool

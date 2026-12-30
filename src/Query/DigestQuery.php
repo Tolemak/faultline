@@ -97,12 +97,28 @@ final readonly class DigestQuery
     }
 
     /**
+     * Events over the daily limit are counted per hour, so the hour in which the window starts counts whole.
+     *
      * @return array<int, int>
      */
     private function recentEventCounts(\DateTimeImmutable $from, \DateTimeImmutable $to): array
     {
         $rows = $this->connection->fetchAllAssociative(
-            'SELECT issue_id, COUNT(*) AS events FROM event WHERE received_at >= :from AND received_at <= :to GROUP BY issue_id ORDER BY events DESC, issue_id DESC',
+            <<<'SQL'
+                SELECT counted.issue_id, SUM(counted.events) AS events
+                FROM (
+                    SELECT issue_id, COUNT(*) AS events
+                    FROM event
+                    WHERE received_at >= :from AND received_at <= :to
+                    GROUP BY issue_id
+                    UNION ALL
+                    SELECT issue_id, count
+                    FROM issue_skipped_count
+                    WHERE last_received_at >= :from AND hour <= :to
+                ) counted
+                GROUP BY counted.issue_id
+                ORDER BY events DESC, counted.issue_id DESC
+                SQL,
             ['from' => $from->format('Y-m-d H:i:s'), 'to' => $to->format('Y-m-d H:i:s')],
         );
 

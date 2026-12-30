@@ -67,6 +67,7 @@ issues:
     events: Events
     last_seen: Last seen
     pages: Pages
+    filters_sampled: Some events over the daily limit were counted but not stored. The environment and release filters see stored events only.
 status:
     unresolved: Unresolved
     resolved: Resolved
@@ -88,7 +89,9 @@ issue:
     reopen: Reopen
     first_seen: First seen
     release: Release
+    sampled: '{count, plural, one {# event over the daily limit was counted but not stored.} other {# events over the daily limit were counted but not stored.}} Tags and the events below are a sample.'
     tags: Tags
+    tags_sampled: 'From the newest {count, number} stored events.'
     event: Event
     event_pager: Events
     event_position: '{position} of {count}'

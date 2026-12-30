@@ -67,6 +67,7 @@ issues:
     events: Zdarzenia
     last_seen: Ostatnio
     pages: Strony
+    filters_sampled: Część zdarzeń ponad dzienny limit została policzona, ale nie zapisana. Filtry środowiska i wydania widzą tylko zapisane zdarzenia.
 status:
     unresolved: Otwarte
     resolved: Rozwiązane
@@ -88,7 +89,9 @@ issue:
     reopen: Otwórz ponownie
     first_seen: Pierwsze wystąpienie
     release: Wydanie
+    sampled: '{count, plural, one {# zdarzenie ponad dzienny limit zostało policzone, ale nie zapisane.} few {# zdarzenia ponad dzienny limit zostały policzone, ale nie zapisane.} other {# zdarzeń ponad dzienny limit zostało policzonych, ale nie zapisanych.}} Tagi i zdarzenia poniżej to próbka.'
     tags: Tagi
+    tags_sampled: 'Z najnowszych {count, number} zapisanych zdarzeń.'
     event: Zdarzenie
     event_pager: Zdarzenia
     event_position: '{position} z {count}'

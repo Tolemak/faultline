@@ -24,9 +24,16 @@
         <div><dt>{{ 'issue.release'|trans }}</dt><dd>{{ issue.lastRelease ?? '—' }}</dd></div>
     </dl>
 
+    {% if skipped > 0 %}
+        <p class="hint" id="issue-sampled">{{ 'issue.sampled'|trans({count: skipped}) }}</p>
+    {% endif %}
+
     {% if tags is not empty %}
         <section class="panel">
             <h2>{{ 'issue.tags'|trans }}</h2>
+            {% if count > tag_events %}
+                <p class="hint">{{ 'issue.tags_sampled'|trans({count: tag_events}) }}</p>
+            {% endif %}
             <div class="tags">
                 {% for key, values in tags %}
                     <div class="tag">

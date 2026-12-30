@@ -11,6 +11,7 @@ use Doctrine\ORM\EntityManagerInterface;
 
 final readonly class EventQuery
 {
+    public const int TAG_EVENTS = 1000;
     private const int TAG_KEYS = 8;
     private const int TAG_VALUES = 5;
 
@@ -20,6 +21,17 @@ final readonly class EventQuery
     ) {
     }
 
+    /**
+     * Events over the daily limit, which were counted but not stored. Purged together with the events of the same age.
+     */
+    public function countSkipped(Issue $issue): int
+    {
+        return (int) $this->connection->fetchOne('SELECT COALESCE(SUM(count), 0) FROM issue_skipped_count WHERE issue_id = :issue', ['issue' => $issue->getId()]);
+    }
+
+    /**
+     * Counts stored events only, for paging through them. Issue::getEventCount() has all of them.
+     */
     public function count(Issue $issue): int
     {
         return (int) $this->entityManager->createQueryBuilder()
@@ -50,6 +62,8 @@ final readonly class EventQuery
     }
 
     /**
+     * Covers the newest TAG_EVENTS stored events.
+     *
      * @return array<string, list<array{value: string, count: int, share: float}>>
      */
     public function tagBreakdown(Issue $issue): array
@@ -62,20 +76,21 @@ final readonly class EventQuery
                         SUM(COUNT(*)) OVER (PARTITION BY t.key) AS total,
                         DENSE_RANK() OVER (ORDER BY t.key) AS key_rank,
                         ROW_NUMBER() OVER (PARTITION BY t.key ORDER BY COUNT(*) DESC, t.value) AS value_rank
-                    FROM event e, LATERAL (
+                    FROM (
+                        SELECT tags FROM event WHERE issue_id = :issue ORDER BY received_at DESC, id DESC LIMIT :events
+                    ) e, LATERAL (
                         SELECT o.key, o.value
                         FROM jsonb_each_text(CASE WHEN jsonb_typeof(e.tags) = 'object' THEN e.tags ELSE '{}'::jsonb END) AS o(key, value)
                         UNION ALL
                         SELECT (l.position - 1)::text, l.value
                         FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(e.tags) = 'array' THEN e.tags ELSE '[]'::jsonb END) WITH ORDINALITY AS l(value, position)
                     ) AS t(key, value)
-                    WHERE e.issue_id = :issue
                     GROUP BY t.key, t.value
                 ) ranked
                 WHERE ranked.key_rank <= :keys AND ranked.value_rank <= :values
                 ORDER BY ranked.key_rank, ranked.value_rank
                 SQL,
-            ['issue' => $issue->getId(), 'keys' => self::TAG_KEYS, 'values' => self::TAG_VALUES],
+            ['issue' => $issue->getId(), 'events' => self::TAG_EVENTS, 'keys' => self::TAG_KEYS, 'values' => self::TAG_VALUES],
         );
 
         $breakdown = [];
