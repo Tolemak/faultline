@@ -7,6 +7,7 @@ namespace App\Tests\Functional\Migration;
 use App\Entity\Issue;
 use App\Enum\IssueStatus;
 use App\Query\DigestQuery;
+use App\Query\PipelineQuery;
 use App\Repository\IssueRepository;
 use App\Tests\Support\EventSeeder;
 use App\Tests\Support\ProjectFixtures;
@@ -92,7 +93,7 @@ final class FirstReceivedBackfillTest extends KernelTestCase
         $listed = $container->get(IssueRepository::class)->findForListing(null, new \DateTimeImmutable('-1 hour'), true, null, 10);
         self::assertSame(['From the old worker'], array_map(static fn (Issue $issue): string => $issue->getTitle(), $listed));
 
-        $digest = (new DigestQuery($entityManager, $entityManager->getConnection(), new MockClock('+1 minute'), $this->createStub(UrlGeneratorInterface::class)))->build();
+        $digest = (new DigestQuery($entityManager, $entityManager->getConnection(), new MockClock('+1 minute'), $this->createStub(UrlGeneratorInterface::class), new PipelineQuery($entityManager->getConnection())))->build();
         self::assertIsArray($digest['new_issues']);
         self::assertSame(['From the old worker'], array_column($digest['new_issues'], 'title'));
     }

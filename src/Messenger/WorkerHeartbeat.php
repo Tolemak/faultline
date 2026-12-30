@@ -39,14 +39,28 @@ final class WorkerHeartbeat
 
     public function isFresh(): bool
     {
-        clearstatcache(true, $this->path);
-        $timestamp = is_file($this->path) ? filemtime($this->path) : false;
-        if (false === $timestamp) {
+        return $this->isFreshPing($this->lastPingAt());
+    }
+
+    /**
+     * Judges a ping already read with lastPingAt(), so a report can show the same ping it judged.
+     */
+    public function isFreshPing(?\DateTimeImmutable $lastPing): bool
+    {
+        if (null === $lastPing) {
             return false;
         }
 
-        $age = $this->clock->now()->getTimestamp() - $timestamp;
+        $age = $this->clock->now()->getTimestamp() - $lastPing->getTimestamp();
 
         return $age >= 0 && $age <= self::MAX_AGE_SECONDS;
+    }
+
+    public function lastPingAt(): ?\DateTimeImmutable
+    {
+        clearstatcache(true, $this->path);
+        $timestamp = is_file($this->path) ? filemtime($this->path) : false;
+
+        return false === $timestamp ? null : $this->clock->now()->setTimestamp($timestamp);
     }
 }

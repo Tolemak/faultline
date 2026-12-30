@@ -22,6 +22,7 @@ final readonly class DigestQuery
         private Connection $connection,
         private ClockInterface $clock,
         private UrlGeneratorInterface $urls,
+        private PipelineQuery $pipeline,
     ) {
     }
 
@@ -33,6 +34,7 @@ final readonly class DigestQuery
         $to = $this->clock->now();
         $from = $to->modify(\sprintf('-%d hours', self::WINDOW_HOURS));
         $recentEvents = $this->recentEventCounts($from, $to);
+        $queue = $this->pipeline->queue($to);
 
         return [
             'generated_at' => $to->format(\DATE_ATOM),
@@ -44,6 +46,11 @@ final readonly class DigestQuery
             'new_issues' => $this->present($this->issuesInWindow('firstReceivedAt', $from, $to), $recentEvents),
             'regressions' => $this->present($this->issuesInWindow('regressedAt', $from, $to), $recentEvents),
             'top_issues' => $this->present($this->loadIssues(array_slice(array_keys($recentEvents), 0, self::TOP)), $recentEvents),
+            'pipeline' => [
+                'waiting' => $queue->waiting,
+                'oldest_waiting_seconds' => $queue->oldestWaitingSeconds,
+                'failed' => $queue->failed,
+            ],
         ];
     }
 

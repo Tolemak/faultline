@@ -16,6 +16,7 @@ use App\Processing\RecordedEvent;
 use App\Query\DigestQuery;
 use App\Query\EventQuery;
 use App\Query\IssueQuery;
+use App\Query\PipelineQuery;
 use App\Query\ProjectOverviewQuery;
 use App\Repository\EventRepository;
 use App\Repository\IssueDailyCountRepository;
@@ -127,7 +128,7 @@ final class DailyEventLimitTest extends WebTestCase
         self::assertSame([2, 2], \array_slice($overview->hourly, -2));
         self::assertSame(4, array_sum($overview->hourly));
 
-        $digest = (new DigestQuery($entityManager, $this->connection(), $clock, $this->createStub(UrlGeneratorInterface::class)))->build();
+        $digest = (new DigestQuery($entityManager, $this->connection(), $clock, $this->createStub(UrlGeneratorInterface::class), new PipelineQuery($this->connection())))->build();
         self::assertSame(['events' => 4, 'open_issues' => 1], $digest['totals']);
         self::assertIsArray($digest['top_issues']);
         self::assertSame([4], array_column($digest['top_issues'], 'events_in_window'));

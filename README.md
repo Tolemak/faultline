@@ -6,7 +6,7 @@
 
 Self-hosted error tracker for my own apps. It speaks the Sentry protocol, so apps keep the official Sentry SDKs and only point the DSN here. PHP 8.5, Symfony 8.2, PostgreSQL 18, Messenger.
 
-Live demo (read-only, one-click login): [faultline-demo.tolemak.pl](https://faultline-demo.tolemak.pl/demo). It runs on the same small VPS as production, within the memory limits from [Demo instance](docs/demo.md).
+Live demo (read-only, one-click login): [faultline-demo.tolemak.pl](https://faultline-demo.tolemak.pl/demo). It shares a small VPS with production ([memory limits](docs/demo.md)).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/issue-dark-en.webp">
@@ -22,6 +22,7 @@ Live demo (read-only, one-click login): [faultline-demo.tolemak.pl](https://faul
 | [docs/monitors.md](docs/monitors.md) | Cron monitors |
 | [docs/status-bar.md](docs/status-bar.md) | The shared `<tolemak-bar>` status bar: framework-free elements, theming, CSP, theme and language events |
 | [docs/plan.md](docs/plan.md) | The original plan: stack, protocol scope, domain, grouping, security, phases |
+| [docs/monitoring.md](docs/monitoring.md) | Pipeline status and the digest `pipeline` object |
 | [docs/first-event.md](docs/first-event.md) | First event step by step |
 | [docs/demo.md](docs/demo.md) | How to run a read-only demo with sample data |
 

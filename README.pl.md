@@ -22,6 +22,7 @@ Demo na żywo (tylko do odczytu, logowanie jednym kliknięciem): [faultline-demo
 | [docs/monitors.pl.md](docs/monitors.pl.md) | Monitory cron: konfiguracja w SDK, kiedy powstaje problem, strefy czasowe, restarty, retencja |
 | [docs/status-bar.pl.md](docs/status-bar.pl.md) | Wspólny pasek statusu `<tolemak-bar>`: elementy bez frameworka, kolory, CSP, zdarzenia motywu i języka |
 | [docs/plan.md](docs/plan.md) | Pierwotny plan (po angielsku): stack, zakres protokołu, domena, grupowanie, bezpieczeństwo, etapy |
+| [docs/monitoring.pl.md](docs/monitoring.pl.md) | Stan przetwarzania i obiekt `pipeline` w digeście |
 | [docs/first-event.pl.md](docs/first-event.pl.md) | Pierwsze zdarzenie krok po kroku |
 | [docs/demo.pl.md](docs/demo.pl.md) | Jak uruchomić demo tylko do odczytu z przykładowymi danymi |
 

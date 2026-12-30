@@ -92,6 +92,8 @@ final class DigestControllerTest extends WebTestCase
         self::assertSame(['Came back'], array_column($digest['regressions'] ?? [], 'title'));
         self::assertSame(['Fresh and loud', 'Came back'], array_column($digest['top_issues'] ?? [], 'title'));
 
+        self::assertSame(['waiting' => 0, 'oldest_waiting_seconds' => null, 'failed' => 0], $digest['pipeline'] ?? null);
+
         $top = $digest['top_issues'][0] ?? [];
         self::assertIsArray($top);
         self::assertSame(3, $top['events_in_window']);
