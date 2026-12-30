@@ -61,6 +61,10 @@
         <button type="submit" class="button">{{ 'issues.apply'|trans }}</button>
     </form>
 
+    {% if options.sampled %}
+        <p class="hint" id="filters-sampled">{{ 'issues.filters_sampled'|trans }}</p>
+    {% endif %}
+
     {% if page.issues is empty %}
         <p class="empty">{{ 'issues.empty'|trans }}</p>
     {% else %}

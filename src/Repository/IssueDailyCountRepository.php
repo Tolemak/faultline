@@ -20,11 +20,15 @@ class IssueDailyCountRepository extends ServiceEntityRepository
         parent::__construct($registry, IssueDailyCount::class);
     }
 
-    public function increment(Issue $issue, \DateTimeImmutable $day): void
+    /**
+     * Returns the new count of the day. The row stays locked until the transaction ends, so no two workers get the same number.
+     */
+    public function increment(Issue $issue, \DateTimeImmutable $day): int
     {
-        $this->getEntityManager()->getConnection()->executeStatement(
+        return (int) $this->getEntityManager()->getConnection()->fetchOne(
             'INSERT INTO issue_daily_count (issue_id, day, count) VALUES (:issue, :day, 1)
-             ON CONFLICT (issue_id, day) DO UPDATE SET count = issue_daily_count.count + 1',
+             ON CONFLICT (issue_id, day) DO UPDATE SET count = issue_daily_count.count + 1
+             RETURNING count',
             ['issue' => $issue->getId(), 'day' => $day->format('Y-m-d')],
             ['issue' => ParameterType::INTEGER, 'day' => ParameterType::STRING],
         );

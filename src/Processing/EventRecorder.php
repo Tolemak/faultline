@@ -11,7 +11,10 @@ use App\Notification\IssueChange;
 use App\Repository\EventRepository;
 use App\Repository\IssueDailyCountRepository;
 use App\Repository\IssueRepository;
+use App\Repository\IssueSkippedCountRepository;
+use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
 final readonly class EventRecorder
 {
@@ -20,11 +23,17 @@ final readonly class EventRecorder
         private IssueRepository $issues,
         private EventRepository $events,
         private IssueDailyCountRepository $dailyCounts,
+        private IssueSkippedCountRepository $skippedCounts,
+        #[Autowire(env: 'int:ISSUE_DAILY_EVENT_LIMIT')]
+        private int $dailyLimit,
     ) {
     }
 
     /**
      * Returns null for a duplicate, unless it is the event that opened or reopened the issue and its alert has not been sent yet.
+     *
+     * Over the daily limit only the counters grow. An event that opens or reopens the issue is always stored, because its alert refers to it.
+     * The lock on the issue makes workers with events of the same issue take turns, so none of them overwrites last_seen or the status with older data.
      */
     public function record(Project $project, NormalizedEvent $event, string $fingerprint, IssueSummary $summary, \DateTimeImmutable $receivedAt): ?RecordedEvent
     {
@@ -45,17 +54,25 @@ final readonly class EventRecorder
                 $issue = new Issue($project, $fingerprint, $summary->title, $summary->culprit, $event->level, $event->occurredAt, $receivedAt, $event->eventId);
                 $this->entityManager->persist($issue);
                 $change = IssueChange::New;
+            } else {
+                $this->entityManager->refresh($issue, LockMode::PESSIMISTIC_WRITE);
             }
 
             if ($issue->recordEvent($summary->title, $summary->culprit, $event->level, $event->release, $event->occurredAt, $receivedAt, $event->eventId)) {
                 $change = IssueChange::Regression;
             }
 
-            $this->entityManager->persist(new Event($project, $issue, $event, $receivedAt));
             $this->entityManager->flush();
 
             $this->issues->incrementEventCount($issue);
-            $this->dailyCounts->increment($issue, $receivedAt);
+            $receivedToday = $this->dailyCounts->increment($issue, $receivedAt);
+
+            if (null === $change && $this->dailyLimit > 0 && $receivedToday > $this->dailyLimit) {
+                $this->skippedCounts->increment($issue, $receivedAt);
+            } else {
+                $this->entityManager->persist(new Event($project, $issue, $event, $receivedAt));
+                $this->entityManager->flush();
+            }
             $this->entityManager->refresh($issue);
 
             return new RecordedEvent($issue, $change);

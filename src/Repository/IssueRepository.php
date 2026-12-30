@@ -6,6 +6,7 @@ namespace App\Repository;
 
 use App\Entity\Event;
 use App\Entity\Issue;
+use App\Entity\IssueSkippedCount;
 use App\Entity\Project;
 use App\Enum\IssueStatus;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
@@ -129,7 +130,12 @@ class IssueRepository extends ServiceEntityRepository
             $builder->andWhere('i.project = :project')->setParameter('project', $project);
         }
         if (null !== $since) {
-            $builder->andWhere($onlyNew ? 'i.firstReceivedAt >= :since' : \sprintf('EXISTS (SELECT e.id FROM %s e WHERE e.issue = i AND e.receivedAt >= :since)', Event::class))
+            $received = \sprintf(
+                'EXISTS (SELECT e.id FROM %s e WHERE e.issue = i AND e.receivedAt >= :since) OR EXISTS (SELECT s.id FROM %s s WHERE s.issue = i AND s.lastReceivedAt >= :since)',
+                Event::class,
+                IssueSkippedCount::class,
+            );
+            $builder->andWhere($onlyNew ? 'i.firstReceivedAt >= :since' : $received)
                 ->setParameter('since', $since, Types::DATETIME_IMMUTABLE);
         }
         if (null !== $status) {

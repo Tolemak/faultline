@@ -10,6 +10,7 @@ use App\Query\EventQuery;
 use App\Repository\IssueRepository;
 use App\Tests\Support\EventSeeder;
 use App\Tests\Support\ProjectFixtures;
+use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 
 final class EventQueryTest extends KernelTestCase
@@ -81,6 +82,20 @@ final class EventQueryTest extends KernelTestCase
         $this->seedTags('Disk full', ['browser' => 'firefox']);
 
         self::assertSame([], $this->breakdown('Payment failed'));
+    }
+
+    public function testCountsTagsFromTheNewestThousandEventsOnly(): void
+    {
+        $this->seedTags('Payment failed', ['browser' => 'firefox']);
+        self::getContainer()->get(EntityManagerInterface::class)->getConnection()->executeStatement(
+            <<<'SQL'
+                INSERT INTO event (project_id, issue_id, event_id, received_at, occurred_at, level, platform, exception, tags, contexts, extra)
+                SELECT project_id, issue_id, 'copy' || n, received_at + n * INTERVAL '1 second', occurred_at, level, platform, exception, '{"browser":"chrome"}'::jsonb, contexts, extra
+                FROM event, generate_series(1, 1000) AS n
+                SQL,
+        );
+
+        self::assertSame(['browser' => [['value' => 'chrome', 'count' => 1000, 'share' => 1.0]]], $this->breakdown('Payment failed'));
     }
 
     /**

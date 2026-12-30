@@ -56,7 +56,9 @@ final class IssueController extends AbstractController
             'event' => $this->events->nth($issue, $offset),
             'offset' => $offset,
             'count' => $count,
+            'skipped' => $this->events->countSkipped($issue),
             'tags' => $this->events->tagBreakdown($issue),
+            'tag_events' => EventQuery::TAG_EVENTS,
         ]);
     }
 

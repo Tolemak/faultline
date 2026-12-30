@@ -31,6 +31,11 @@ final readonly class Purger
                 ['project' => ParameterType::INTEGER],
             );
             $this->connection->executeStatement(
+                'DELETE FROM issue_skipped_count s USING issue i WHERE s.issue_id = i.id AND i.project_id = :project AND s.last_received_at < :cutoff',
+                ['project' => $project->getId(), 'cutoff' => $cutoff->format('Y-m-d H:i:s')],
+                ['project' => ParameterType::INTEGER],
+            );
+            $this->connection->executeStatement(
                 'DELETE FROM issue_daily_count c USING issue i WHERE c.issue_id = i.id AND i.project_id = :project AND c.day < :cutoff',
                 ['project' => $project->getId(), 'cutoff' => $cutoff->format('Y-m-d')],
                 ['project' => ParameterType::INTEGER],
@@ -38,7 +43,9 @@ final readonly class Purger
         }
 
         $issues = (int) $this->connection->executeStatement(
-            'DELETE FROM issue i WHERE i.status <> :ignored AND NOT EXISTS (SELECT 1 FROM event e WHERE e.issue_id = i.id)',
+            'DELETE FROM issue i WHERE i.status <> :ignored
+             AND NOT EXISTS (SELECT 1 FROM event e WHERE e.issue_id = i.id)
+             AND NOT EXISTS (SELECT 1 FROM issue_skipped_count s WHERE s.issue_id = i.id)',
             ['ignored' => IssueStatus::Ignored->value],
         );
 
