@@ -5,77 +5,108 @@ declare(strict_types=1);
 namespace App\Notification;
 
 use App\Entity\Issue;
-use App\Message\RetryNotification;
 use App\Repository\IssueRepository;
 use Psr\Clock\ClockInterface;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
-use Symfony\Component\Messenger\MessageBusInterface;
-use Symfony\Component\Messenger\Stamp\DelayStamp;
 
+/**
+ * The database is the queue: an issue with a pending event has an alert waiting. One waiting alert is sent as it is, more are joined into a summary.
+ */
 #[AsAlias(IssueNotifierInterface::class)]
 final readonly class ThrottledIssueNotifier implements IssueNotifierInterface
 {
     public const int INTERVAL_SECONDS = 3600;
-    public const int RETRY_DELAY_MS = 60_000;
+    public const int LEASE_SECONDS = 60;
+    public const int MAX_AGE_SECONDS = 259_200;
+    public const int MAX_WAITING = 100;
 
     public function __construct(
         private TelegramNotifier $inner,
         private IssueRepository $issues,
         private ClockInterface $clock,
-        private MessageBusInterface $bus,
+        private TelegramBackoff $backoff,
+        private LoggerInterface $logger,
     ) {
     }
 
     public function notify(Issue $issue, IssueChange $change): void
     {
-        if (!$this->deliver($issue, $change)) {
-            $this->planRetry($issue, $change, self::RETRY_DELAY_MS);
-        }
+        $this->flush();
     }
 
     /**
-     * Returns false only when sending failed. An alert held by the limit gets a retry at the end of it.
-     *
-     * The claim lets a message redelivered after a crash try again once INTERVAL_SECONDS pass, so redeliver_timeout must be longer.
-     * The confirmation makes the same message silent for good when the alert was already sent.
+     * Sends what is due: a new change, an alert held by the hourly limit, or one that could not be sent before.
      */
-    public function deliver(Issue $issue, IssueChange $change): bool
+    public function flush(): void
     {
-        if (!$this->inner->isEnabled()) {
-            return true;
+        if (!$this->inner->isEnabled() || $this->backoff->isActive()) {
+            return;
         }
 
         $now = $this->clock->now();
         $notSince = $now->modify(\sprintf('-%d seconds', self::INTERVAL_SECONDS));
-
-        if (!$this->issues->claimNotification($issue, $now, $notSince)) {
-            $held = $this->issues->findAwaitingNotification($issue);
-            if (null !== $held) {
-                $seconds = ($held->getLastNotifiedAt() ?? $notSince)->getTimestamp() - $notSince->getTimestamp();
-                $this->planRetry($issue, $change, max(self::RETRY_DELAY_MS, $seconds * 1000));
-            }
-
-            return true;
+        $lease = $now->modify(\sprintf('+%d seconds', self::LEASE_SECONDS));
+        $dropped = $this->issues->dropWaitingAlerts($now->modify(\sprintf('-%d seconds', self::MAX_AGE_SECONDS)), self::MAX_WAITING, $now, $notSince);
+        if ($dropped > 0) {
+            $this->logger->warning('Dropped {count} alerts that were too old or over the limit of waiting ones.', ['count' => $dropped]);
         }
 
-        $sent = false;
-
-        try {
-            $sent = $this->inner->send($issue, $change);
-        } finally {
-            if ($sent) {
-                $this->issues->confirmNotification($issue);
-                $issue->markNotified($now);
-            } else {
-                $this->issues->releaseNotification($issue, $now);
-            }
+        [$issues, $possibleRepeat] = $this->claim($now, $notSince, $lease);
+        if ([] === $issues) {
+            return;
         }
 
-        return $sent;
+        $this->settle($issues, $this->inner->send($issues, $possibleRepeat), $now, $lease);
     }
 
-    private function planRetry(Issue $issue, IssueChange $change, int $delayMs): void
+    /**
+     * An alert whose send left no result is repeated once. When the repeat leaves none either, it is given up.
+     *
+     * @return array{list<Issue>, bool} the claimed issues and whether any of their alerts may have arrived already
+     */
+    private function claim(\DateTimeImmutable $now, \DateTimeImmutable $notSince, \DateTimeImmutable $lease): array
     {
-        $this->bus->dispatch(new RetryNotification((int) $issue->getId(), $change, $issue->getPendingEventId()), [new DelayStamp($delayMs)]);
+        $claimed = [];
+        $possibleRepeat = false;
+
+        foreach ($this->issues->findWaitingAlerts($now, $notSince) as $issue) {
+            $unconfirmed = $this->issues->claimAlert($issue, $now, $notSince, $lease);
+            if (null === $unconfirmed) {
+                continue;
+            }
+
+            if ($unconfirmed > 1) {
+                $this->logger->warning('Gave up the alert of issue {issue}: two sends left no result.', ['issue' => $issue->getId()]);
+                $this->issues->confirmAlert($issue, $now, $lease);
+
+                continue;
+            }
+
+            $claimed[] = $issue;
+            $possibleRepeat = $possibleRepeat || 1 === $unconfirmed;
+        }
+
+        return [$claimed, $possibleRepeat];
+    }
+
+    /**
+     * @param list<Issue> $issues
+     */
+    private function settle(array $issues, SendResult $result, \DateTimeImmutable $claimedAt, \DateTimeImmutable $lease): void
+    {
+        foreach ($issues as $issue) {
+            match ($result->status) {
+                SendStatus::Sent => $this->issues->confirmAlert($issue, $claimedAt, $lease),
+                SendStatus::Failed => $this->issues->releaseAlert($issue, $lease, false),
+                SendStatus::Unknown => $this->issues->releaseAlert($issue, $lease, true),
+            };
+        }
+
+        if (SendStatus::Sent === $result->status) {
+            $this->backoff->reset();
+        } else {
+            $this->backoff->start($result->retryAfter);
+        }
     }
 }

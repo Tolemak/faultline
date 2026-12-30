@@ -18,6 +18,7 @@ Demo na żywo (tylko do odczytu, logowanie jednym kliknięciem): [faultline-demo
 | Plik | Co |
 | --- | --- |
 | [docs/sentry-protocol.pl.md](docs/sentry-protocol.pl.md) | Które części protokołu Sentry działają: endpointy, uwierzytelnianie, kompresja, CORS, limity, zapisywane dane, czyszczenie |
+| [docs/alerts.pl.md](docs/alerts.pl.md) | Kiedy alerty Telegram są wysyłane, powtarzane, łączone i porzucane |
 | [docs/status-bar.pl.md](docs/status-bar.pl.md) | Wspólny pasek statusu `<tolemak-bar>`: elementy bez frameworka, kolory, CSP, zdarzenia motywu i języka |
 | [docs/plan.md](docs/plan.md) | Pierwotny plan (po angielsku): stack, zakres protokołu, domena, grupowanie, bezpieczeństwo, etapy |
 | [docs/first-event.pl.md](docs/first-event.pl.md) | Pierwsze zdarzenie krok po kroku |
@@ -46,7 +47,7 @@ Przed `127.0.0.1:$FAULTLINE_PORT` postaw reverse proxy z TLS. W `TRUSTED_PROXIES
 
 W katalogu głównym repozytorium uruchom `container/deploy.sh`: pobiera zmiany, buduje `web`, wykonuje migracje w jednorazowym kontenerze, uruchamia usługi i usuwa nieużywane obrazy.
 
-Przed aktualizacją z migracją bazy zatrzymaj workera: `docker compose -f container/compose.yaml stop worker`. Skrypt tego nie robi, a powiadomienie, którego worker ze starym kodem nie zdążył wysłać, może przepaść. Zdarzenia czekają w kolejce, aż skrypt uruchomi nowego workera.
+Przed aktualizacją z migracją bazy zatrzymaj workera: `docker compose -f container/compose.yaml stop worker`. Skrypt tego nie robi, a stary kod nie powinien działać na nowym schemacie. Zdarzenia czekają w kolejce, aż skrypt uruchomi nowego workera.
 
 - `web` przekierowuje lokalny port hosta na port 80 Apache. Kontrola stanu wysyła `GET /health`.
 - `worker` korzysta z tego samego obrazu i działa jako `www-data`. Uruchamia `messenger:consume async` z limitem czasu 3600 sekund i domyślnym limitem pamięci 48 MiB. Po zakończeniu procesu Docker uruchamia go ponownie. Przy zatrzymaniu dostaje `SIGTERM` i ma 30 sekund na dokończenie bieżącej wiadomości. Co 30 sekund `php bin/console faultline:worker:health` sprawdza, czy worker zgłosił się w ciągu ostatnich 90 sekund. Sam status `unhealthy` nie powoduje restartu kontenera.
@@ -66,7 +67,7 @@ docker compose -f container/compose.yaml exec -T worker php bin/console faultlin
 
 ## Integracje
 
-- Telegram: ustaw `TELEGRAM_BOT_TOKEN` i `TELEGRAM_CHAT_ID`, żeby dostawać nowe problemy i regresje, najwyżej jedną wiadomość na problem na godzinę. Zdarzenie sprzed kliknięcia „Rozwiąż” nie jest regresją, nawet gdy dotrze później. Zegary klientów bywają niedokładne, więc zdarzenie, które dotrze później i ma datę najwyżej 5 minut sprzed „Rozwiąż”, nadal otwiera problem ponownie.
+- Telegram: ustaw `TELEGRAM_BOT_TOKEN` i `TELEGRAM_CHAT_ID`, żeby dostawać nowe problemy i regresje, najwyżej jedną wiadomość na problem na godzinę; awarie, podsumowania, powtórki i to, co jest regresją, opisują [Alerty Telegram](docs/alerts.pl.md).
 - Digest: ustaw `DIGEST_TOKEN` (min. 32 znaki) i wołaj `GET /api/digest` z nagłówkiem `Authorization: Bearer <token>`. Obejmuje to, co Faultline odebrał w ciągu ostatnich 24 godzin, także zdarzenia, które zaszły wcześniej. Pusty lub krótszy token wyłącza endpoint (404); limit wynosi 10 żądań na minutę na IP (429).
 
 ## Testy

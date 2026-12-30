@@ -83,7 +83,12 @@ final readonly class EventRecorder
             return new RecordedEvent($issue, null === $issue->getRegressedAt() ? IssueChange::New : IssueChange::Regression);
         }
 
-        return $this->isOpeningWithoutAlert($recorded) ? new RecordedEvent($issue, IssueChange::New) : null;
+        if (!$this->isOpeningWithoutAlert($recorded)) {
+            return null;
+        }
+        $issue->awaitAlert($recorded->getEventId());
+
+        return new RecordedEvent($issue, IssueChange::New);
     }
 
     /**

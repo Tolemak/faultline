@@ -33,5 +33,6 @@ services:
             - '../src/Processing/NormalizedEvent.php'
             - '../src/Processing/RecordedEvent.php'
             - '../src/Processing/IssueSummary.php'
+            - '../src/Notification/SendResult.php'
             - '../src/Ingest/Envelope/Envelope.php'
             - '../src/Ingest/Envelope/EnvelopeItem.php'

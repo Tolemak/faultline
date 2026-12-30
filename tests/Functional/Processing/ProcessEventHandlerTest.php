@@ -218,8 +218,8 @@ final class ProcessEventHandlerTest extends KernelTestCase
         $issues = self::getContainer()->get(IssueRepository::class);
         $issue = $this->issues()[0];
         $now = new \DateTimeImmutable('2026-09-27 10:00');
-        self::assertTrue($issues->claimNotification($issue, $now, $now));
-        $issues->confirmNotification($issue);
+        self::assertSame(0, $issues->claimAlert($issue, $now, $now, $now));
+        $issues->confirmAlert($issue, $now, $now);
         $this->entityManager->clear();
 
         $this->process('a0000000000000000000000000000001', $this->exceptionPayload());
@@ -241,7 +241,7 @@ final class ProcessEventHandlerTest extends KernelTestCase
         $this->process('a0000000000000000000000000000001', $this->exceptionPayload());
         self::assertSame([IssueChange::New, IssueChange::New], array_column($this->notifier->calls, 1));
 
-        $this->entityManager->getConnection()->executeStatement("UPDATE issue SET last_notified_at = '2026-09-27 10:00:00'");
+        $this->entityManager->getConnection()->executeStatement("UPDATE issue SET last_notified_at = '2026-09-27 10:00:00', pending_event_id = NULL");
         $this->entityManager->clear();
         $this->process('a0000000000000000000000000000001', $this->exceptionPayload());
 
