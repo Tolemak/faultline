@@ -19,14 +19,7 @@ use Doctrine\ORM\Mapping as ORM;
 #[ORM\Index(name: 'event_project_release_received_at', columns: ['project_id', 'release', 'received_at'])]
 class Event
 {
-    #[ORM\Id]
-    #[ORM\GeneratedValue]
-    #[ORM\Column]
-    private ?int $id = null;
-
-    #[ORM\ManyToOne]
-    #[ORM\JoinColumn(nullable: false, onDelete: 'CASCADE')]
-    private Project $project;
+    use BelongsToProject;
 
     #[ORM\ManyToOne]
     #[ORM\JoinColumn(nullable: false, onDelete: 'CASCADE')]
@@ -125,16 +118,6 @@ class Event
         $this->breadcrumbs = $event->breadcrumbs;
     }
 
-    public function getId(): ?int
-    {
-        return $this->id;
-    }
-
-    public function getProject(): Project
-    {
-        return $this->project;
-    }
-
     public function getIssue(): Issue
     {
         return $this->issue;
@@ -186,7 +169,7 @@ class Event
     }
 
     /**
-     * @return list<array<string, mixed>>
+     * @return list<array<string, mixed>> the chain as the SDK sent it, the oldest cause first
      */
     public function getException(): array
     {

@@ -6,18 +6,16 @@ namespace App\Repository;
 
 use App\Entity\Issue;
 use App\Entity\IssueDailyCount;
-use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\DBAL\ParameterType;
-use Doctrine\Persistence\ManagerRegistry;
 
 /**
- * @extends ServiceEntityRepository<IssueDailyCount>
+ * @extends EntityRepository<IssueDailyCount>
  */
-class IssueDailyCountRepository extends ServiceEntityRepository
+class IssueDailyCountRepository extends EntityRepository
 {
-    public function __construct(ManagerRegistry $registry)
+    protected function entity(): string
     {
-        parent::__construct($registry, IssueDailyCount::class);
+        return IssueDailyCount::class;
     }
 
     /**

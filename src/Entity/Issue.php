@@ -17,18 +17,11 @@ use Doctrine\ORM\Mapping as ORM;
 #[ORM\Index(name: 'issue_waiting_alert', columns: ['id'], options: ['where' => "((pending_event_id IS NOT NULL) AND ((status)::text = 'unresolved'::text))"])]
 class Issue
 {
+    use BelongsToProject;
+
     public const int TITLE_LENGTH = 255;
     public const int CULPRIT_LENGTH = 255;
     public const int CLOCK_TOLERANCE_SECONDS = 300;
-
-    #[ORM\Id]
-    #[ORM\GeneratedValue]
-    #[ORM\Column]
-    private ?int $id = null;
-
-    #[ORM\ManyToOne]
-    #[ORM\JoinColumn(nullable: false, onDelete: 'CASCADE')]
-    private Project $project;
 
     #[ORM\Column(length: 64)]
     private string $fingerprint;
@@ -110,16 +103,6 @@ class Issue
         $this->lastSeen = $seenAt;
         $this->firstReceivedAt = $receivedAt ?? $seenAt;
         $this->pendingEventId = $eventId;
-    }
-
-    public function getId(): ?int
-    {
-        return $this->id;
-    }
-
-    public function getProject(): Project
-    {
-        return $this->project;
     }
 
     public function getFingerprint(): string

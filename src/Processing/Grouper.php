@@ -113,7 +113,7 @@ final class Grouper
     }
 
     /**
-     * @param array<string, mixed> $frame
+     * @param array<string, mixed> $frame one normalised stack frame, named by its place and function
      */
     private static function frameKey(array $frame, bool $previousRule): string
     {
@@ -122,17 +122,19 @@ final class Grouper
         return self::text($frame['module'] ?? ($previousRule ? $file : BuiltAsset::path($file))).'|'.self::text($frame['function'] ?? null);
     }
 
+    private static function text(mixed $value): string
+    {
+        return \is_string($value) ? $value : '';
+    }
+
     /**
+     * Takes the file name of a frame, or its full path when there is no name.
+     *
      * @param array<string, mixed> $frame
      */
     private static function file(array $frame): string
     {
         return self::text($frame['filename'] ?? $frame['abs_path'] ?? null);
-    }
-
-    private static function text(mixed $value): string
-    {
-        return \is_string($value) ? $value : '';
     }
 
     public static function normalizeMessage(string $message): string

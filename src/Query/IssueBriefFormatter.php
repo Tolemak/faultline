@@ -48,7 +48,7 @@ final readonly class IssueBriefFormatter
      *
      * @param Brief $brief
      *
-     * @return Brief
+     * @return Brief with every text masked
      */
     private function masked(array $brief): array
     {
@@ -93,7 +93,14 @@ final readonly class IssueBriefFormatter
         yield $brief;
 
         for ($index = \count($brief['exceptions']) - 1; $index >= 0; --$index) {
-            $brief = self::dropSource($brief, $index);
+            $dropped = 0;
+            foreach ($brief['exceptions'][$index]['frames'] as $position => $frame) {
+                if (null !== $frame['source']) {
+                    $brief['exceptions'][$index]['frames'][$position]['source'] = null;
+                    ++$dropped;
+                }
+            }
+            $brief = self::addCut($brief, 'source context of frames', $dropped);
             yield $brief;
         }
 
@@ -129,6 +136,26 @@ final readonly class IssueBriefFormatter
     }
 
     /**
+     * Keeps the innermost frames of every exception.
+     *
+     * @param Brief $brief
+     *
+     * @return Brief
+     */
+    private static function limitFrames(array $brief, int $limit): array
+    {
+        $dropped = 0;
+        foreach ($brief['exceptions'] as $index => $exception) {
+            $excess = max(0, \count($exception['frames']) - $limit);
+            $brief['exceptions'][$index]['frames'] = \array_slice($exception['frames'], 0, $limit);
+            $brief['exceptions'][$index]['framesLeftOut'] += $excess;
+            $dropped += $excess;
+        }
+
+        return self::addCut($brief, 'outer frames', $dropped);
+    }
+
+    /**
      * Finds the highest number of frames per exception that fits, or 1 when none does.
      *
      * The first cut in an exception adds a note that can be longer than the frame it replaces. So the size
@@ -144,12 +171,12 @@ final readonly class IssueBriefFormatter
         foreach ($counts as $index => $count) {
             $low = max(1, $counts[$index + 1] ?? 1);
             $high = $count - 1;
-            if ($high < $low || !self::fits(self::limitFrames($brief, $low), $asJson, $maxBytes)) {
+            if ($high < $low || \strlen(self::render(self::limitFrames($brief, $low), $asJson)) > $maxBytes) {
                 continue;
             }
             while ($low < $high) {
                 $middle = intdiv($low + $high + 1, 2);
-                if (self::fits(self::limitFrames($brief, $middle), $asJson, $maxBytes)) {
+                if (\strlen(self::render(self::limitFrames($brief, $middle), $asJson)) <= $maxBytes) {
                     $low = $middle;
                 } else {
                     $high = $middle - 1;
@@ -163,79 +190,7 @@ final readonly class IssueBriefFormatter
     }
 
     /**
-     * @param Brief $brief
-     */
-    private static function fits(array $brief, bool $asJson, int $maxBytes): bool
-    {
-        return \strlen(self::render($brief, $asJson)) <= $maxBytes;
-    }
-
-    /**
-     * Keeps the innermost frames of every exception.
-     *
-     * @param Brief $brief
-     *
-     * @return Brief
-     */
-    private static function limitFrames(array $brief, int $limit): array
-    {
-        return self::trimExceptions($brief, 'outer frames', static function (array $exception) use ($limit): array {
-            $excess = max(0, \count($exception['frames']) - $limit);
-            $exception['frames'] = \array_slice($exception['frames'], 0, $limit);
-            $exception['framesLeftOut'] += $excess;
-
-            return [$exception, $excess];
-        });
-    }
-
-    /**
-     * Removes the source from the frames of the exception at the index and of the older ones.
-     *
-     * @param Brief $brief
-     *
-     * @return Brief
-     */
-    private static function dropSource(array $brief, int $firstIndex): array
-    {
-        return self::trimExceptions($brief, 'source context of frames', static function (array $exception, int $index) use ($firstIndex): array {
-            $dropped = 0;
-            $frames = [];
-            foreach ($exception['frames'] as $frame) {
-                if ($index >= $firstIndex && null !== $frame['source']) {
-                    $frame['source'] = null;
-                    ++$dropped;
-                }
-                $frames[] = $frame;
-            }
-            $exception['frames'] = $frames;
-
-            return [$exception, $dropped];
-        });
-    }
-
-    /**
-     * Changes every exception and notes how much was removed.
-     *
-     * @param Brief                                                     $brief
-     * @param \Closure(ExceptionBrief, int): array{ExceptionBrief, int} $trim
-     *
-     * @return Brief
-     */
-    private static function trimExceptions(array $brief, string $what, \Closure $trim): array
-    {
-        $dropped = 0;
-        $exceptions = [];
-        foreach ($brief['exceptions'] as $index => $exception) {
-            [$exceptions[], $excess] = $trim($exception, $index);
-            $dropped += $excess;
-        }
-        $brief['exceptions'] = $exceptions;
-
-        return self::addCut($brief, $what, $dropped);
-    }
-
-    /**
-     * Cuts the end of every text over the length.
+     * Cuts off the ends of long texts.
      *
      * @param Brief $brief
      *
@@ -258,7 +213,7 @@ final readonly class IssueBriefFormatter
     }
 
     /**
-     * Notes what was left out, so the reader knows the brief is not whole.
+     * Notes what was left out.
      *
      * @param Brief $brief
      *
@@ -274,7 +229,7 @@ final readonly class IssueBriefFormatter
     /**
      * @param Brief $brief
      *
-     * @return list<string>
+     * @return list<string> one entry for each kind of cut
      */
     private static function cutList(array $brief): array
     {
@@ -284,6 +239,8 @@ final readonly class IssueBriefFormatter
     }
 
     /**
+     * Writes the brief as JSON, with the notice first.
+     *
      * @param Brief $brief
      */
     private static function json(array $brief): string
@@ -334,6 +291,8 @@ final readonly class IssueBriefFormatter
     }
 
     /**
+     * Writes the lines about the newest event.
+     *
      * @param Brief $brief
      *
      * @return list<string>
