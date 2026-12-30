@@ -96,6 +96,8 @@ class Event
     private array $extra;
 
     /**
+     * The last steps before the error, oldest first.
+     *
      * @var list<array<string, mixed>>
      */
     #[ORM\Column(type: Types::JSON, options: ['jsonb' => true, 'default' => '[]'])]
@@ -232,6 +234,8 @@ class Event
     }
 
     /**
+     * Masked like the rest of the event.
+     *
      * @return list<array<string, mixed>>
      */
     public function getBreadcrumbs(): array

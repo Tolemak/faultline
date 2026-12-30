@@ -7,6 +7,7 @@ namespace App\Tests\Unit\Processing;
 use App\Processing\Grouper;
 use App\Processing\IssueSummary;
 use App\Processing\Scrubber;
+use App\Processing\Text;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -168,6 +169,19 @@ final class TextSecretFilterTest extends TestCase
         yield 'question mark and a secret parameter' => ['https://u:abc?token=xyz@host', 'https://u:[filtered]@host'];
         yield 'number sign and a question mark' => ['https://u:ab#cd?ef=1@host/x?token=abc', 'https://u:[filtered]@host/x?token=[filtered]'];
         yield 'port in front of a parameter' => ['https://host:8080/?token=ab@cd', 'https://host:8080/?token=[filtered]'];
+    }
+
+    public function testPasswordIsMaskedWhenTheTextWasCutBeforeTheHost(): void
+    {
+        $scrubber = new Scrubber();
+
+        foreach (['...', '…'] as $ending) {
+            self::assertSame('GET https://user:[filtered]'.$ending, $scrubber->scrubString('GET https://user:hunter2'.$ending));
+        }
+        foreach (['https://example.org:8080...', 'docker://nginx:latest', 'https://user:[filtered]...'] as $harmless) {
+            self::assertSame($harmless, $scrubber->scrubString($harmless));
+        }
+        self::assertStringNotContainsString('hunt', Text::cut('GET https://user:hunter2@example.org/a', 24));
     }
 
     #[DataProvider('urlsWithPasswords')]

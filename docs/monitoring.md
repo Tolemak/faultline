@@ -16,7 +16,7 @@ Run it in the `worker` container: the heartbeat is a file there, so in `web` the
 | --- | --- |
 | `--format=text\|json` | Output format, `text` by default |
 | `--max-wait=10` | Minutes the oldest message may wait |
-| `--expect=<slug>:<hours>` | Fail when the project received no event for longer. May be repeated. Without it silence is only shown |
+| `--expect=<slug>:<hours>` | Fail when the project received no event or check-in for longer. May be repeated. Without it silence is only shown |
 
 | Exit code | Meaning |
 | --- | --- |
@@ -39,7 +39,7 @@ JSON fields:
 | `telegram` | Whether the token and chat id are set and well-formed. Nothing is sent |
 | `lastPurge` | Always `null`: the purge does not store its time |
 | `databaseBytes` | Database size |
-| `projects[]` | `slug`, `lastEvent` and `silentSeconds` of the last stored event, by the time it was received, events over the daily limit included; `null` when there is none |
+| `projects[]` | `slug`, `lastEvent` and `silentSeconds` of the last stored event, the last event or check-in by the time it was received, events over the daily limit included and monitor incidents not; `null` when there is none |
 
 The command reads the queues of the Doctrine transport: messages in `failed` count as failed, messages in any other queue as waiting or planned for later, so the queue name in `MESSENGER_TRANSPORT_DSN` does not matter. With another transport there the waiting messages are not seen.
 

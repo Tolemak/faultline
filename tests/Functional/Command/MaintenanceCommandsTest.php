@@ -157,6 +157,24 @@ final class MaintenanceCommandsTest extends KernelTestCase
         self::assertSame(2, $entityManager->getRepository(MonitorRun::class)->count([]));
     }
 
+    public function testKeepsTheEventAndIssueOfAnAlertThatIsStillRetried(): void
+    {
+        self::bootKernel();
+        $container = self::getContainer();
+        $container->set(IssueNotifierInterface::class, new NotifierSpy());
+        $project = self::createProject($container);
+        $project->setRetentionDays(1);
+        $container->get(ProjectRepository::class)->save($project);
+        self::seedEvent($container, $project, ['message' => 'Waiting'], new \DateTimeImmutable('-2 days'));
+        self::seedEvent($container, $project, ['message' => 'Expired'], new \DateTimeImmutable('-4 days'));
+
+        (new CommandTester((new Application(self::$kernel ?? throw new \LogicException()))->find('faultline:purge')))->execute([]);
+
+        $connection = $container->get(EntityManagerInterface::class)->getConnection();
+        self::assertSame(['Waiting'], $connection->fetchFirstColumn('SELECT title FROM issue'));
+        self::assertSame(1, $connection->fetchOne('SELECT COUNT(*) FROM event'));
+    }
+
     public function testRotatesProjectKeys(): void
     {
         self::bootKernel();

@@ -153,11 +153,7 @@ final readonly class DigestQuery
         return array_map(fn (Issue $issue): array => [
             'id' => $issue->getId(),
             'project' => ['slug' => $issue->getProject()->getSlug(), 'name' => $issue->getProject()->getName()],
-            'title' => $issue->getTitle(),
-            'culprit' => $issue->getCulprit(),
-            'level' => $issue->getLevel()->value,
-            'status' => $issue->getStatus()->value,
-            'events' => $issue->getEventCount(),
+            ...IssueFields::of($issue),
             'events_in_window' => $recentEvents[(int) $issue->getId()] ?? 0,
             'first_seen' => $issue->getFirstSeen()->format(\DATE_ATOM),
             'last_seen' => $issue->getLastSeen()->format(\DATE_ATOM),

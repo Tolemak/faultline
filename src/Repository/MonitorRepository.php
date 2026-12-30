@@ -8,19 +8,23 @@ use App\Entity\Monitor;
 use App\Entity\Project;
 use App\Enum\CheckInStatus;
 use App\Enum\MonitorState;
-use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\DBAL\LockMode;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\Persistence\ManagerRegistry;
 
 /**
- * @extends ServiceEntityRepository<Monitor>
+ * @extends EntityRepository<Monitor>
  */
-class MonitorRepository extends ServiceEntityRepository
+class MonitorRepository extends EntityRepository
 {
-    public function __construct(ManagerRegistry $registry)
+    public function __construct(ManagerRegistry $registry, private readonly ProjectRepository $projects)
     {
-        parent::__construct($registry, Monitor::class);
+        parent::__construct($registry);
+    }
+
+    protected function entity(): string
+    {
+        return Monitor::class;
     }
 
     public function lock(int $id): ?Monitor
@@ -39,7 +43,7 @@ class MonitorRepository extends ServiceEntityRepository
             return $monitor;
         }
 
-        $this->getEntityManager()->lock($project, LockMode::PESSIMISTIC_WRITE);
+        $this->projects->lock($project);
 
         return $this->lockKnown($project, $slug, $environment) ?? $this->create($project, $slug, $environment, $at);
     }

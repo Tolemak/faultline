@@ -16,14 +16,13 @@ use Doctrine\ORM\Mapping as ORM;
 #[ORM\Index(name: 'project_release_project', columns: ['project_id'])]
 class ProjectRelease
 {
-    #[ORM\Id]
-    #[ORM\GeneratedValue]
-    #[ORM\Column]
-    private ?int $id = null;
+    use BelongsToProject;
 
-    #[ORM\ManyToOne]
-    #[ORM\JoinColumn(nullable: false, onDelete: 'CASCADE')]
-    private Project $project;
+    /**
+     * A release is kept after its events are gone and is not masked, so only a plain version name is stored:
+     * no "=", slash, space or "user:password@". The migration that copies old releases applies the same rule.
+     */
+    public const string SAFE_VERSION = '^(?![^@]*:.*@)[A-Za-z0-9._+@~:()-]+$';
 
     #[ORM\Column(length: 200)]
     private string $version;
@@ -32,16 +31,6 @@ class ProjectRelease
     {
         $this->project = $project;
         $this->version = $version;
-    }
-
-    public function getId(): ?int
-    {
-        return $this->id;
-    }
-
-    public function getProject(): Project
-    {
-        return $this->project;
     }
 
     public function getVersion(): string

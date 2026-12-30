@@ -7,6 +7,7 @@ namespace App\Processing;
 use App\Entity\Event;
 use App\Entity\Issue;
 use App\Entity\Project;
+use App\Entity\ProjectRelease;
 use App\Notification\IssueChange;
 use App\Repository\EventRepository;
 use App\Repository\IssueDailyCountRepository;
@@ -110,7 +111,7 @@ final readonly class EventRecorder
 
     private function registerRelease(Project $project, ?string $release): ?int
     {
-        if (null === $release) {
+        if (null === $release || 1 !== preg_match('/'.ProjectRelease::SAFE_VERSION.'/D', $release)) {
             return null;
         }
 

@@ -171,36 +171,34 @@ final readonly class IssueBriefFormatter
     }
 
     /**
+     * Keeps the innermost frames of every exception.
+     *
      * @param Brief $brief
      *
      * @return Brief
      */
     private static function limitFrames(array $brief, int $limit): array
     {
-        $dropped = 0;
-        $exceptions = [];
-        foreach ($brief['exceptions'] as $exception) {
+        return self::trimExceptions($brief, 'outer frames', static function (array $exception) use ($limit): array {
             $excess = max(0, \count($exception['frames']) - $limit);
             $exception['frames'] = \array_slice($exception['frames'], 0, $limit);
             $exception['framesLeftOut'] += $excess;
-            $exceptions[] = $exception;
-            $dropped += $excess;
-        }
-        $brief['exceptions'] = $exceptions;
 
-        return self::addCut($brief, 'outer frames', $dropped);
+            return [$exception, $excess];
+        });
     }
 
     /**
+     * Removes the source from the frames of the exception at the index and of the older ones.
+     *
      * @param Brief $brief
      *
      * @return Brief
      */
     private static function dropSource(array $brief, int $firstIndex): array
     {
-        $dropped = 0;
-        $exceptions = [];
-        foreach ($brief['exceptions'] as $index => $exception) {
+        return self::trimExceptions($brief, 'source context of frames', static function (array $exception, int $index) use ($firstIndex): array {
+            $dropped = 0;
             $frames = [];
             foreach ($exception['frames'] as $frame) {
                 if ($index >= $firstIndex && null !== $frame['source']) {
@@ -210,14 +208,35 @@ final readonly class IssueBriefFormatter
                 $frames[] = $frame;
             }
             $exception['frames'] = $frames;
-            $exceptions[] = $exception;
-        }
-        $brief['exceptions'] = $exceptions;
 
-        return self::addCut($brief, 'source context of frames', $dropped);
+            return [$exception, $dropped];
+        });
     }
 
     /**
+     * Changes every exception and notes how much was removed.
+     *
+     * @param Brief                                                     $brief
+     * @param \Closure(ExceptionBrief, int): array{ExceptionBrief, int} $trim
+     *
+     * @return Brief
+     */
+    private static function trimExceptions(array $brief, string $what, \Closure $trim): array
+    {
+        $dropped = 0;
+        $exceptions = [];
+        foreach ($brief['exceptions'] as $index => $exception) {
+            [$exceptions[], $excess] = $trim($exception, $index);
+            $dropped += $excess;
+        }
+        $brief['exceptions'] = $exceptions;
+
+        return self::addCut($brief, $what, $dropped);
+    }
+
+    /**
+     * Cuts the end of every text over the length.
+     *
      * @param Brief $brief
      *
      * @return Brief
@@ -239,6 +258,8 @@ final readonly class IssueBriefFormatter
     }
 
     /**
+     * Notes what was left out, so the reader knows the brief is not whole.
+     *
      * @param Brief $brief
      *
      * @return Brief

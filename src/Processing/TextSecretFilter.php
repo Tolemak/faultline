@@ -18,6 +18,9 @@ final class TextSecretFilter
     /** The "://user:" part, no port behind it, then everything up to the last "@" in front of the path or the next parameter. */
     private const string PASSWORD = '~(:(?:\\\\?+/){2}(?!\[)[^\s/?#:"]*+:)(?!\d{1,5}(?:\\\\?+[/?#]|'.self::NEXT_PARAMETER.'))[^\s"@]*+(*SKIP)@(?:(?:[^\s/?#&"@]++|(?!'.self::NEXT_PARAMETER.')&)*+@)*+~';
 
+    /** The same "://user:" part when the SDK cut the text before the "@" and marked it with an ellipsis. Without the mark it looks like a port or a tag. */
+    private const string CUT_PASSWORD = '~(:(?:\\\\?+/){2}(?!\[)[^\s/?#:"@]*+:)(?!\[|\d{1,5}(?:\.\.\.|…)\z)[^\s/?#"@]+?(?=(?:\.\.\.|…)\z)~';
+
     /** A key, also with an encoded "[", "]", "_", "-" or ".", and "=" or its encoded form. An escape in front, such as %3F, is no part of the key. */
     private const string PAIR = '~(?:%[\dA-F]{2})?+((?:[\w.\-\[\]]++|%(?:5[BDF]|2[DE]))++)(*SKIP)(=|%3D)~i';
 
@@ -54,6 +57,8 @@ final class TextSecretFilter
 
     public static function filterPasswords(string $text): string
     {
-        return preg_replace(self::PASSWORD, '$1'.Scrubber::FILTERED.'@', $text) ?? Scrubber::FILTERED;
+        $text = preg_replace(self::PASSWORD, '$1'.Scrubber::FILTERED.'@', $text) ?? Scrubber::FILTERED;
+
+        return preg_replace(self::CUT_PASSWORD, '$1'.Scrubber::FILTERED, $text) ?? Scrubber::FILTERED;
     }
 }

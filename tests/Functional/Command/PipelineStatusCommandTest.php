@@ -224,6 +224,26 @@ final class PipelineStatusCommandTest extends KernelTestCase
         self::assertSame([], $this->reasons(['--expect' => ['shop:1']]));
     }
 
+    public function testCheckInsCountAsReceivedAndMonitorIncidentsDoNot(): void
+    {
+        $shop = self::createProject(self::getContainer(), 'Shop');
+        self::seedEvent(self::getContainer(), $shop, ['message' => 'Missed check-in', 'platform' => 'cron'], $this->clock->now()->modify('-1 minute'));
+        self::assertNotSame([], $this->reasons(['--expect' => ['shop:1']]));
+
+        $this->connection->insert('monitor', [
+            'project_id' => $shop->getId(),
+            'slug' => 'backup',
+            'environment' => 'production',
+            'state' => 'ok',
+            'state_since' => '2026-10-06 11:30:00',
+            'last_check_in_at' => '2026-10-06 11:30:00',
+            'margin_minutes' => 1,
+            'max_runtime_minutes' => 30,
+        ]);
+
+        self::assertSame([], $this->reasons(['--expect' => ['shop:1']]));
+    }
+
     public function testPrintsText(): void
     {
         $container = self::getContainer();

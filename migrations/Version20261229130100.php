@@ -24,6 +24,7 @@ final class Version20261229130100 extends AbstractMigration
               UNION ALL
               SELECT project_id, last_release, last_seen FROM issue WHERE last_release IS NOT NULL
             ) seen
+            WHERE seen.version ~ '^(?![^@]*:.*@)[A-Za-z0-9._+@~:()-]+$'
             GROUP BY seen.project_id, seen.version
             ORDER BY MIN(seen.seen_at)
             ON CONFLICT (project_id, version) DO NOTHING

@@ -6,20 +6,29 @@ namespace App\Repository;
 
 use App\Entity\Project;
 use App\Entity\ProjectRelease;
-use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\DBAL\ParameterType;
 use Doctrine\Persistence\ManagerRegistry;
 
 /**
- * @extends ServiceEntityRepository<ProjectRelease>
+ * @extends EntityRepository<ProjectRelease>
  */
-class ProjectReleaseRepository extends ServiceEntityRepository
+class ProjectReleaseRepository extends EntityRepository
 {
     public const int MAX_PER_PROJECT = 5000;
 
-    public function __construct(ManagerRegistry $registry)
+    public function __construct(ManagerRegistry $registry, private readonly ProjectRepository $projects)
     {
-        parent::__construct($registry, ProjectRelease::class);
+        parent::__construct($registry);
+    }
+
+    protected function entity(): string
+    {
+        return ProjectRelease::class;
+    }
+
+    public function isKnown(Project $project, string $version): bool
+    {
+        return null !== $this->findIdByVersion($project, $version);
     }
 
     /**
@@ -35,7 +44,7 @@ class ProjectReleaseRepository extends ServiceEntityRepository
      */
     public function lockLatestId(Project $project): int
     {
-        $this->lockProject($project);
+        $this->projects->lock($project);
 
         return (int) $this->createQueryBuilder('r')
             ->select('MAX(r.id)')
@@ -47,7 +56,7 @@ class ProjectReleaseRepository extends ServiceEntityRepository
 
     private function registerNew(Project $project, string $version): ?int
     {
-        $this->lockProject($project);
+        $this->projects->lock($project);
         $id = $this->findIdByVersion($project, $version);
         if (null !== $id || $this->count(['project' => $project]) >= self::MAX_PER_PROJECT) {
             return $id;
@@ -61,18 +70,6 @@ class ProjectReleaseRepository extends ServiceEntityRepository
     private function findIdByVersion(Project $project, string $version): ?int
     {
         return $this->findOneBy(['project' => $project, 'version' => $version])?->getId();
-    }
-
-    /**
-     * NO KEY UPDATE lets other workers insert events of the project, FOR UPDATE would deadlock with them.
-     */
-    private function lockProject(Project $project): void
-    {
-        $this->getEntityManager()->getConnection()->executeQuery(
-            'SELECT id FROM project WHERE id = :project FOR NO KEY UPDATE',
-            ['project' => $project->getId()],
-            ['project' => ParameterType::INTEGER],
-        );
     }
 
     private function insert(Project $project, string $version): void

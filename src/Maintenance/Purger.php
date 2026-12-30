@@ -8,6 +8,7 @@ use App\Entity\Project;
 use App\Enum\CheckInStatus;
 use App\Enum\IssueStatus;
 use App\Enum\MonitorState;
+use App\Notification\ThrottledIssueNotifier;
 use App\Repository\ProjectRepository;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
@@ -35,8 +36,16 @@ final readonly class Purger
         foreach ($this->projects->findAllOrdered() as $project) {
             $cutoff = $this->clock->now()->modify(\sprintf('-%d days', $project->getRetentionDays()));
             $events += (int) $this->connection->executeStatement(
-                'DELETE FROM event WHERE project_id = :project AND received_at < :cutoff',
-                ['project' => $project->getId(), 'cutoff' => $cutoff->format('Y-m-d H:i:s')],
+                // The event of an alert that is still being retried stays, and with it the issue.
+                'DELETE FROM event e WHERE e.project_id = :project AND e.received_at < :cutoff AND NOT EXISTS (
+                    SELECT 1 FROM issue i WHERE i.id = e.issue_id AND i.pending_event_id = e.event_id AND i.status = :unresolved
+                        AND COALESCE(i.regressed_at, i.first_received_at) >= :alerting)',
+                [
+                    'project' => $project->getId(),
+                    'cutoff' => $cutoff->format('Y-m-d H:i:s'),
+                    'unresolved' => IssueStatus::Unresolved->value,
+                    'alerting' => $this->clock->now()->modify(\sprintf('-%d seconds', ThrottledIssueNotifier::MAX_AGE_SECONDS))->format('Y-m-d H:i:s'),
+                ],
                 ['project' => ParameterType::INTEGER],
             );
             $this->connection->executeStatement(

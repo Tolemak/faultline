@@ -5,21 +5,19 @@ declare(strict_types=1);
 namespace App\Repository;
 
 use App\Entity\MonitorWatch;
-use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\DBAL\Types\Types;
-use Doctrine\Persistence\ManagerRegistry;
 
 /**
- * @extends ServiceEntityRepository<MonitorWatch>
+ * @extends EntityRepository<MonitorWatch>
  */
-class MonitorWatchRepository extends ServiceEntityRepository
+class MonitorWatchRepository extends EntityRepository
 {
     public const int TICK_SECONDS = 60;
     public const int BREAK_SECONDS = 120;
 
-    public function __construct(ManagerRegistry $registry)
+    protected function entity(): string
     {
-        parent::__construct($registry, MonitorWatch::class);
+        return MonitorWatch::class;
     }
 
     /**

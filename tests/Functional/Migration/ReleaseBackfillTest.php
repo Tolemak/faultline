@@ -57,6 +57,19 @@ final class ReleaseBackfillTest extends KernelTestCase
         self::assertSame($filled, $this->releases());
     }
 
+    public function testSkipsReleasesThatAreNotPlainVersionNames(): void
+    {
+        $this->record('app@1.0.0+5', '2026-09-27 10:00:00');
+        $this->record('token=abc', '2026-09-27 11:00:00');
+        $this->record('user:hunter2@example.org', '2026-09-27 12:00:00');
+        self::assertSame(['app@1.0.0+5'], array_values($this->releases()));
+        $this->connection->executeStatement('DELETE FROM project_release');
+
+        $this->runBackfill();
+
+        self::assertSame(['app@1.0.0+5'], array_values($this->releases()));
+    }
+
     private function record(string $release, string $at): void
     {
         self::seedEvent(self::getContainer(), $this->project, ['message' => 'Boom', 'release' => $release], new \DateTimeImmutable($at));

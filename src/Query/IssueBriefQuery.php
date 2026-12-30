@@ -52,11 +52,7 @@ final readonly class IssueBriefQuery
         return [
             'id' => $id,
             'project' => $issue->getProject()->getSlug(),
-            'title' => $issue->getTitle(),
-            'culprit' => $issue->getCulprit(),
-            'level' => $issue->getLevel()->value,
-            'status' => $issue->getStatus()->value,
-            'events' => $issue->getEventCount(),
+            ...IssueFields::of($issue),
             'storedEvents' => $this->events->count($issue),
             'firstSeen' => $issue->getFirstSeen()->format(\DATE_ATOM),
             'lastSeen' => $issue->getLastSeen()->format(\DATE_ATOM),

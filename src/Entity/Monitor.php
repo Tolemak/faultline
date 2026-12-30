@@ -17,19 +17,12 @@ use Doctrine\ORM\Mapping as ORM;
 #[ORM\UniqueConstraint(name: 'monitor_project_environment_slug', columns: ['project_id', 'environment', 'slug'])]
 class Monitor
 {
+    use BelongsToProject;
+
     public const int SLUG_LENGTH = 100;
     public const int ENVIRONMENT_LENGTH = 64;
     public const string DEFAULT_ENVIRONMENT = 'production';
     public const int MAX_PER_PROJECT = 500;
-
-    #[ORM\Id]
-    #[ORM\GeneratedValue]
-    #[ORM\Column]
-    private ?int $id = null;
-
-    #[ORM\ManyToOne]
-    #[ORM\JoinColumn(nullable: false, onDelete: 'CASCADE')]
-    private Project $project;
 
     #[ORM\Column(length: self::SLUG_LENGTH)]
     private string $slug;
@@ -74,16 +67,6 @@ class Monitor
         $this->environment = $environment;
         $this->stateSince = $createdAt;
         $this->lastCheckInAt = $createdAt;
-    }
-
-    public function getId(): ?int
-    {
-        return $this->id;
-    }
-
-    public function getProject(): Project
-    {
-        return $this->project;
     }
 
     public function getSlug(): string

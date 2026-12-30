@@ -49,7 +49,7 @@ Przed `127.0.0.1:$FAULTLINE_PORT` postaw reverse proxy z TLS. W `TRUSTED_PROXIES
 
 W katalogu głównym repozytorium uruchom `container/deploy.sh`: pobiera zmiany, buduje `web`, wykonuje migracje w jednorazowym kontenerze, uruchamia usługi i usuwa nieużywane obrazy.
 
-Przed aktualizacją z migracją bazy zatrzymaj workera: `docker compose -f container/compose.yaml stop worker`. Skrypt tego nie robi, a stary kod nie powinien działać na nowym schemacie. Zdarzenia czekają w kolejce, aż skrypt uruchomi nowego workera.
+Na czas migracji skrypt zatrzymuje workera, a potem uruchamia nowego; zdarzenia czekają w kolejce. Po nieudanej migracji worker zostaje zatrzymany, a skrypt mówi, co zrobić.
 
 - `web` przekierowuje lokalny port hosta na port 80 Apache. Kontrola stanu wysyła `GET /health`.
 - `worker` korzysta z tego samego obrazu i działa jako `www-data`. Uruchamia `messenger:consume async` z limitem czasu 3600 sekund i domyślnym limitem pamięci 48 MiB. Po zakończeniu procesu Docker uruchamia go ponownie. Przy zatrzymaniu dostaje `SIGTERM` i ma 30 sekund na dokończenie bieżącej wiadomości. Co 30 sekund `php bin/console faultline:worker:health` sprawdza, czy worker zgłosił się w ciągu ostatnich 90 sekund. Sam status `unhealthy` nie powoduje restartu kontenera.

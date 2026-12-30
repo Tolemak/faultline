@@ -22,6 +22,7 @@ use App\Repository\EventRepository;
 use App\Repository\IssueDailyCountRepository;
 use App\Repository\IssueRepository;
 use App\Repository\ProjectReleaseRepository;
+use App\Repository\ProjectRepository;
 use App\Tests\Support\NotifierSpy;
 use App\Tests\Support\ProjectFixtures;
 use App\Tests\Unit\Processing\EventFactory;
@@ -427,7 +428,7 @@ final class ProcessEventHandlerTest extends KernelTestCase
                 return $issue;
             }
         };
-        $recorder = new EventRecorder($this->entityManager, $issues, new EventRepository($registry), new IssueDailyCountRepository($registry), new ProjectReleaseRepository($registry), new NullLogger(), 1000);
+        $recorder = new EventRecorder($this->entityManager, $issues, new EventRepository($registry), new IssueDailyCountRepository($registry), new ProjectReleaseRepository($registry, new ProjectRepository($registry)), new NullLogger(), 1000);
 
         $recorded = $recorder->record($this->project, $loser, $grouper->fingerprint($loser), IssueSummary::of($loser), new \DateTimeImmutable('2026-09-27 10:00'), $oldFingerprint);
 

@@ -7,18 +7,16 @@ namespace App\Repository;
 use App\Entity\Monitor;
 use App\Entity\MonitorRun;
 use App\Enum\CheckInStatus;
-use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\DBAL\Types\Types;
-use Doctrine\Persistence\ManagerRegistry;
 
 /**
- * @extends ServiceEntityRepository<MonitorRun>
+ * @extends EntityRepository<MonitorRun>
  */
-class MonitorRunRepository extends ServiceEntityRepository
+class MonitorRunRepository extends EntityRepository
 {
-    public function __construct(ManagerRegistry $registry)
+    protected function entity(): string
     {
-        parent::__construct($registry, MonitorRun::class);
+        return MonitorRun::class;
     }
 
     public function findOneByCheckInId(Monitor $monitor, string $checkInId): ?MonitorRun

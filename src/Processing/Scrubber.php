@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Processing;
 
 /**
+ * Removes secrets, card numbers and IBANs from what is stored or printed.
+ *
  * @phpstan-import-type Breadcrumb from NormalizedEvent
  */
 final class Scrubber

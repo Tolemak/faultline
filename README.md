@@ -49,7 +49,7 @@ Put a TLS reverse proxy in front of `127.0.0.1:$FAULTLINE_PORT`. Set `TRUSTED_PR
 
 Run `container/deploy.sh` from the repository root: it pulls, builds `web`, migrates in a one-off container, starts the stack and prunes dangling images.
 
-Before an update with a database migration, stop the worker: `docker compose -f container/compose.yaml stop worker`. The script does not do it, so that the old code does not run on the new schema. Events wait in the queue until the script starts the new worker.
+The script stops the worker for the migration and starts the new one afterwards; events wait in the queue. After a failed migration the worker stays stopped and the script says what to do.
 
 - `web` maps the loopback port to Apache on port 80. Its health check requests `GET /health`.
 - `worker` uses the same image as `www-data`. It runs `messenger:consume async` with a 3600-second time limit and a memory limit of 48 MiB by default. Docker restarts it on exit. On stop it gets `SIGTERM` and has 30 seconds to finish the current message. Every 30 seconds, `php bin/console faultline:worker:health` checks for a heartbeat no more than 90 seconds old. An unhealthy status alone does not restart the container.

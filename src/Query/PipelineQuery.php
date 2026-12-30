@@ -44,6 +44,7 @@ final readonly class PipelineQuery
     }
 
     /**
+     * The last event or check-in received, without the incidents that Faultline makes itself for monitors (platform "cron").
      * One probe of the (issue_id, received_at) index per issue instead of a scan of the event table.
      * Events over the daily limit are not stored, so their time of receipt counts too.
      *
@@ -52,14 +53,20 @@ final readonly class PipelineQuery
     public function lastEvents(\DateTimeZone $timezone): array
     {
         $rows = $this->connection->fetchAllAssociative(
-            'SELECT i.project_id, MAX(last.received_at) AS received_at
-             FROM issue i
-             CROSS JOIN LATERAL (
-                 (SELECT e.received_at FROM event e WHERE e.issue_id = i.id ORDER BY e.received_at DESC LIMIT 1)
+            "SELECT seen.project_id, MAX(seen.received_at) AS received_at
+             FROM (
+                 SELECT i.project_id, last.received_at
+                 FROM issue i
+                 CROSS JOIN LATERAL (
+                     (SELECT e.received_at FROM event e WHERE e.issue_id = i.id AND e.platform <> 'cron' ORDER BY e.received_at DESC LIMIT 1)
+                     UNION ALL
+                     SELECT s.last_received_at FROM issue_skipped_count s
+                     WHERE s.issue_id = i.id AND NOT EXISTS (SELECT 1 FROM event c WHERE c.issue_id = i.id AND c.platform = 'cron')
+                 ) last
                  UNION ALL
-                 SELECT s.last_received_at FROM issue_skipped_count s WHERE s.issue_id = i.id
-             ) last
-             GROUP BY i.project_id',
+                 SELECT project_id, last_check_in_at FROM monitor
+             ) seen
+             GROUP BY seen.project_id",
         );
 
         $lastEvents = [];

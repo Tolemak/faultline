@@ -84,7 +84,7 @@ final class Grouper
             foreach ($frames as $frame) {
                 $builtFile = $previousRule ? null : BuiltAsset::name(self::file($frame));
                 if (null === $builtFile) {
-                    $parts[] = 'frame:'.($previousRule ? self::frameKey($frame) : self::frameKey(self::withoutHost($frame)));
+                    $parts[] = 'frame:'.self::frameKey($frame, $previousRule);
                     continue;
                 }
 
@@ -115,19 +115,11 @@ final class Grouper
     /**
      * @param array<string, mixed> $frame
      */
-    private static function frameKey(array $frame): string
+    private static function frameKey(array $frame, bool $previousRule): string
     {
-        return self::text($frame['module'] ?? self::file($frame)).'|'.self::text($frame['function'] ?? null);
-    }
+        $file = self::file($frame);
 
-    /**
-     * @param array<string, mixed> $frame
-     *
-     * @return array<string, mixed>
-     */
-    private static function withoutHost(array $frame): array
-    {
-        return ['filename' => BuiltAsset::path(self::file($frame))] + $frame;
+        return self::text($frame['module'] ?? ($previousRule ? $file : BuiltAsset::path($file))).'|'.self::text($frame['function'] ?? null);
     }
 
     /**
