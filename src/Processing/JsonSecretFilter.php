@@ -21,24 +21,29 @@ final class JsonSecretFilter
     /**
      * In broken JSON a quote may be missing, so there any text in front of a colon counts as a key.
      *
-     * @param \Closure(string): bool $isSecretKey
+     * @param \Closure(string, string): bool $isSecret gets the key and the start of the value
      */
-    public static function filter(string $json, \Closure $isSecretKey): string
+    public static function filter(string $json, \Closure $isSecret): string
     {
-        $pattern = json_validate(ltrim($json, self::BYTE_ORDER_MARK), flags: \JSON_INVALID_UTF8_IGNORE) ? self::KEY : self::LOOSE_KEY;
+        $pattern = self::isValid($json) ? self::KEY : self::LOOSE_KEY;
         $filtered = '';
         $offset = 0;
         while (1 === ($found = preg_match($pattern, $json, $match, \PREG_OFFSET_CAPTURE, $offset))) {
             $valueStart = $match[0][1] + \strlen($match[0][0]);
             $filtered .= substr($json, $offset, $valueStart - $offset);
             $offset = $valueStart;
-            if ($isSecretKey(self::decodeKey($match[1][0]))) {
+            if ($isSecret(self::decodeKey($match[1][0]), substr($json, $offset, TextSecretFilter::VALUE_START_LENGTH))) {
                 $filtered .= '"'.Scrubber::FILTERED.'"';
                 $offset = self::findValueEnd($json, $valueStart);
             }
         }
 
         return $filtered.(false === $found ? Scrubber::FILTERED : substr($json, $offset));
+    }
+
+    public static function isValid(string $json): bool
+    {
+        return json_validate(ltrim($json, self::BYTE_ORDER_MARK), flags: \JSON_INVALID_UTF8_IGNORE);
     }
 
     private static function findValueEnd(string $json, int $offset): int

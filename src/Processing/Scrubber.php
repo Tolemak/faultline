@@ -8,10 +8,25 @@ final class Scrubber
 {
     public const string FILTERED = '[filtered]';
 
-    private const string SENSITIVE_KEY = '/password|passwd|secret|token|api[-_]?key|(?<![a-zA-Z\d])auth(?![a-zA-Z\d])|authori[sz]ation|basic[-_]?auth|bearer|cookie|session|csrf|dsn|private/i';
+    /** Parts of a key written as _snake_case_, so underscores on both sides mean a separate word. */
+    private const array SENSITIVE_NAMES = [
+        '_pass_', 'password', 'passwd', 'passphrase', 'pwd', 'credential', 'secret', 'token', 'jwt',
+        'api_key', 'apikey', 'access_key', 'accesskey', '_auth_', 'basicauth', 'authorization', 'authorisation', 'bearer',
+        'cookie', 'session', 'csrf', 'dsn', 'private', 'database_url', 'databaseurl', 'database_uri', 'databaseuri',
+    ];
+    private const array HARMLESS_NAMES = [
+        'tokenize', 'tokenizing', 'tokenization', 'tokenise', 'tokenising', 'tokenisation',
+        'max_tokens', 'max_new_tokens', 'min_tokens', 'num_tokens', 'total_tokens', 'prompt_tokens', 'completion_tokens',
+        'input_tokens', 'output_tokens', 'cached_tokens', 'reasoning_tokens',
+    ];
+    private const array WORD_BREAKS = ['/(?<=[a-z])(?=[A-Z])|(?=Pass)/', '/[^a-zA-Z]++/'];
     private const array DROPPED_HEADERS = ['authorization', 'cookie', 'set-cookie', 'proxy-authorization', 'x-forwarded-for', 'x-real-ip', 'forwarded', 'cf-connecting-ip', 'true-client-ip'];
     private const string FORM_BODY = '/^\s*+[^\s"{<=]*+=/';
     private const string JSON_BODY = '/^(?:\xEF\xBB\xBF)?\s*+[{\[]/';
+    private const string JSON_STRING = '/"(?:[^"\\\\]++|\\\\.)*+"/s';
+    private const string WORKING_DIRECTORY = '/^(?:old)?pwd$/iD';
+    private const string PATH_START = '~^(?:[/\~]|[a-z]:[\\\\/])~i';
+    private const string OPENING_QUOTE = '/^\\\\*+["\']?+\\\\?+/';
 
     public function scrubEvent(NormalizedEvent $event): NormalizedEvent
     {
@@ -52,7 +67,7 @@ final class Scrubber
         $scrubbed = [];
         $repeats = [];
         foreach ($value as $key => $item) {
-            $scrubbed[$this->scrubKey($key, $scrubbed, $repeats)] = \is_string($key) && $this->isSensitiveKey($key) ? self::FILTERED : $this->scrub($item);
+            $scrubbed[$this->scrubKey($key, $scrubbed, $repeats)] = \is_string($key) && $this->isSecret($key, $item) ? self::FILTERED : $this->scrub($item);
         }
 
         return $scrubbed;
@@ -60,31 +75,103 @@ final class Scrubber
 
     public function isSensitiveKey(string $key): bool
     {
-        return 1 === preg_match(self::SENSITIVE_KEY, $key);
+        $name = preg_replace(self::WORD_BREAKS, '_', '_'.$key.'_');
+        if (null === $name) {
+            return true;
+        }
+
+        $name = str_replace(self::HARMLESS_NAMES, '', strtolower($name));
+        foreach (self::SENSITIVE_NAMES as $sensitive) {
+            if (str_contains($name, $sensitive)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * PWD and OLDPWD hold the working directory in every environment, so there a path is no secret.
+     */
+    public function isSecret(string $key, mixed $value): bool
+    {
+        $isDirectory = \is_string($value) && 1 === preg_match(self::WORKING_DIRECTORY, $key) && 1 === preg_match(self::PATH_START, $value);
+
+        return !$isDirectory && $this->isSensitiveKey($key);
     }
 
     public function scrubString(string $value): string
     {
-        return NumberMasker::mask($value);
+        return NumberMasker::mask($this->filterText($value));
     }
 
     public function scrubQueryString(string $query): string
     {
-        return NumberMasker::mask($this->filterQuery($query), TextEncoding::Url);
+        return NumberMasker::mask($this->filterText($this->filterQuery(TextSecretFilter::filterPasswords($query))), TextEncoding::Url);
     }
 
     public function scrubUrl(string $url): string
     {
-        return NumberMasker::mask($this->filterUrl($url), TextEncoding::Url);
+        return NumberMasker::mask($this->filterText($this->filterUrl(TextSecretFilter::filterPasswords($url))), TextEncoding::Url);
     }
 
     public function scrubBody(string $body): string
     {
         return match (true) {
             1 === preg_match(self::FORM_BODY, $body) => $this->scrubQueryString($body),
-            1 === preg_match(self::JSON_BODY, $body) => NumberMasker::mask(JsonSecretFilter::filter($body, $this->isSensitiveKey(...)), TextEncoding::Json),
+            1 === preg_match(self::JSON_BODY, $body) => NumberMasker::mask($this->filterJson($body), TextEncoding::Json),
             default => $this->scrubString($body),
         };
+    }
+
+    private function filterText(string $text): string
+    {
+        return TextSecretFilter::filter($text, $this->isSecretInText(...));
+    }
+
+    private function isSecretInText(string $key, string $valueStart): bool
+    {
+        return $this->isSecret($key, preg_replace(self::OPENING_QUOTE, '', $valueStart));
+    }
+
+    /**
+     * Decodes each string of correct JSON, so the text filter reads plain text. Broken JSON is filtered as it is.
+     */
+    private function filterJson(string $json): string
+    {
+        $json = JsonSecretFilter::filter($json, $this->isSecretInText(...));
+        if (!JsonSecretFilter::isValid($json)) {
+            return $this->filterText($json);
+        }
+
+        return preg_replace_callback(
+            self::JSON_STRING,
+            fn (array $match): string => $this->filterJsonString($match[0]),
+            $json,
+        ) ?? self::FILTERED;
+    }
+
+    /**
+     * Writes a changed string with slashes and letters escaped as before and leaves any other one alone.
+     */
+    private function filterJsonString(string $json): string
+    {
+        $text = json_decode($json, flags: \JSON_INVALID_UTF8_SUBSTITUTE);
+        if (!\is_string($text)) {
+            return '"'.self::FILTERED.'"';
+        }
+
+        $filtered = $this->filterText($text);
+        if ($filtered === $text) {
+            return $json;
+        }
+
+        $flags = \JSON_INVALID_UTF8_SUBSTITUTE
+            | (str_contains($json, '\/') ? 0 : \JSON_UNESCAPED_SLASHES)
+            | (1 === preg_match('/[\x80-\xFF]/', $json) ? \JSON_UNESCAPED_UNICODE : 0);
+        $encoded = json_encode($filtered, $flags);
+
+        return false === $encoded ? '"'.self::FILTERED.'"' : $encoded;
     }
 
     /**
@@ -109,8 +196,9 @@ final class Scrubber
     {
         $pairs = [];
         foreach (explode('&', $query) as $pair) {
-            [$key] = explode('=', $pair, 2);
-            $pairs[] = $this->isSensitiveKey(urldecode($key)) ? $key.'='.self::FILTERED : $pair;
+            $parts = explode('=', $pair, 2);
+            $key = $parts[0];
+            $pairs[] = $this->isSecret(urldecode($key), $parts[1] ?? '') ? $key.'='.self::FILTERED : $pair;
         }
 
         return implode('&', $pairs);
@@ -157,7 +245,7 @@ final class Scrubber
         $scrubbed = [];
         $repeats = [];
         foreach ($map as $key => $value) {
-            $scrubbed[$this->scrubKey($key, $scrubbed, $repeats)] = $this->isSensitiveKey((string) $key) ? self::FILTERED : $this->scrub($value);
+            $scrubbed[$this->scrubKey($key, $scrubbed, $repeats)] = $this->isSecret((string) $key, $value) ? self::FILTERED : $this->scrub($value);
         }
 
         return $scrubbed;
@@ -173,7 +261,7 @@ final class Scrubber
         $scrubbed = [];
         $repeats = [];
         foreach ($tags as $key => $value) {
-            $scrubbed[$this->scrubKey($key, $scrubbed, $repeats)] = $this->isSensitiveKey((string) $key) ? self::FILTERED : $this->scrubString($value);
+            $scrubbed[$this->scrubKey($key, $scrubbed, $repeats)] = $this->isSecret((string) $key, $value) ? self::FILTERED : $this->scrubString($value);
         }
 
         return $scrubbed;
@@ -246,10 +334,10 @@ final class Scrubber
         $repeats = [];
         foreach ($query as $key => $item) {
             $isSecretPair = \is_int($key) && \is_array($item) && 2 === \count($item)
-                && \is_string($item[0] ?? null) && $this->isSensitiveKey($item[0]);
+                && \is_string($item[0] ?? null) && $this->isSecret($item[0], $item[1] ?? null);
             $scrubbed[$this->scrubKey($key, $scrubbed, $repeats)] = match (true) {
                 $isSecretPair => [$this->scrubString($item[0]), self::FILTERED],
-                \is_string($key) && $this->isSensitiveKey($key) => self::FILTERED,
+                \is_string($key) && $this->isSecret($key, $item) => self::FILTERED,
                 default => $this->scrub($item),
             };
         }
@@ -268,12 +356,7 @@ final class Scrubber
         foreach ($exceptions as $exception) {
             $frames = [];
             foreach ($exception['frames'] as $frame) {
-                foreach (['pre_context', 'context_line', 'post_context', 'vars'] as $field) {
-                    if (isset($frame[$field])) {
-                        $frame[$field] = $this->scrub($frame[$field]);
-                    }
-                }
-                $frames[] = $frame;
+                $frames[] = $this->scrubFrame($frame);
             }
 
             $exception['type'] = null === $exception['type'] ? null : $this->scrubString($exception['type']);
@@ -284,5 +367,28 @@ final class Scrubber
         }
 
         return $scrubbed;
+    }
+
+    /**
+     * Numbers in file names stay, because the names decide about grouping.
+     *
+     * @param array<string, mixed> $frame
+     *
+     * @return array<string, mixed>
+     */
+    private function scrubFrame(array $frame): array
+    {
+        foreach (['filename', 'abs_path'] as $field) {
+            if (\is_string($frame[$field] ?? null)) {
+                $frame[$field] = $this->filterText($frame[$field]);
+            }
+        }
+        foreach (['pre_context', 'context_line', 'post_context', 'vars'] as $field) {
+            if (isset($frame[$field])) {
+                $frame[$field] = $this->scrub($frame[$field]);
+            }
+        }
+
+        return $frame;
     }
 }
