@@ -13,11 +13,14 @@ use App\Enum\Level;
 use App\Message\ProcessEvent;
 use App\Notification\IssueChange;
 use App\Notification\IssueNotifierInterface;
+use App\Processing\Grouper;
 use App\Processing\ProcessEventHandler;
 use App\Processing\Scrubber;
 use App\Tests\Support\NotifierSpy;
 use App\Tests\Support\ProjectFixtures;
+use App\Tests\Unit\Processing\EventFactory;
 use Doctrine\ORM\EntityManagerInterface;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 
 final class ProcessEventHandlerTest extends KernelTestCase
@@ -161,6 +164,79 @@ final class ProcessEventHandlerTest extends KernelTestCase
         self::assertCount(2, $this->issues());
     }
 
+    public function testMovesAnOldIssueToTheNewFingerprintWithoutAnAlert(): void
+    {
+        $old = $this->oldIssue('3f9a1c2b');
+
+        $this->process('a0000000000000000000000000000001', $this->builtPayload('3f9a1c2b'));
+        $this->process('a0000000000000000000000000000002', $this->builtPayload('9c1d4e5f'));
+
+        $issues = $this->issues();
+        self::assertCount(1, $issues);
+        self::assertSame($old->getId(), $issues[0]->getId());
+        self::assertSame($this->fingerprint('3f9a1c2b'), $issues[0]->getFingerprint());
+        self::assertSame(2, $issues[0]->getEventCount());
+        self::assertSame([], $this->notifier->calls);
+        self::assertSame('https://shop.example.com/assets/app-3f9a1c2b.js', $this->events()[0]->getException()[0]['frames'][0]['filename'] ?? null);
+    }
+
+    public function testMovedResolvedIssuesStillRegress(): void
+    {
+        $this->oldIssue('3f9a1c2b')->resolve();
+        $this->entityManager->flush();
+
+        $this->process('a0000000000000000000000000000001', $this->builtPayload('3f9a1c2b'));
+
+        self::assertCount(1, $this->notifier->calls);
+        self::assertSame(IssueChange::Regression, $this->notifier->calls[0][1]);
+    }
+
+    /**
+     * @param list<string> $builds
+     */
+    #[DataProvider('buildOrders')]
+    public function testTheNewestOfTwoOldIssuesGoesOn(array $builds): void
+    {
+        $older = $this->oldIssue('3f9a1c2b');
+        $newer = $this->oldIssue('9c1d4e5f');
+
+        foreach ($builds as $index => $build) {
+            $this->process(\sprintf('a%031d', $index), $this->builtPayload($build));
+        }
+
+        self::assertCount(2, $this->issues());
+        self::assertSame($this->fingerprint('3f9a1c2b'), $newer->getFingerprint());
+        self::assertNotSame($newer->getFingerprint(), $older->getFingerprint());
+        self::assertSame(\count($builds), $older->getEventCount() + $newer->getEventCount());
+        self::assertGreaterThan(0, $newer->getEventCount());
+        self::assertSame([], $this->notifier->calls);
+    }
+
+    /**
+     * @return iterable<string, array{list<string>}>
+     */
+    public static function buildOrders(): iterable
+    {
+        yield 'newer build first' => [['9c1d4e5f', '3f9a1c2b', '9c1d4e5f']];
+        yield 'older build first' => [['3f9a1c2b', '9c1d4e5f', '3f9a1c2b']];
+    }
+
+    public function testUsesAnIssueThatAnotherWorkerHasMoved(): void
+    {
+        $old = $this->oldIssue('3f9a1c2b');
+        $this->entityManager->getConnection()->executeStatement(
+            'UPDATE issue SET fingerprint = :fingerprint WHERE id = :issue',
+            ['fingerprint' => $this->fingerprint('3f9a1c2b'), 'issue' => $old->getId()],
+        );
+        $this->entityManager->refresh($old);
+
+        $this->process('a0000000000000000000000000000001', $this->builtPayload('3f9a1c2b'));
+
+        self::assertCount(1, $this->issues());
+        self::assertSame(1, $old->getEventCount());
+        self::assertSame([], $this->notifier->calls);
+    }
+
     public function testDropsEventsForMissingProjects(): void
     {
         $this->handler()(new ProcessEvent(999999, 'a0000000000000000000000000000001', '{"message":"x"}', new \DateTimeImmutable('2026-09-27 10:00')));
@@ -201,6 +277,31 @@ final class ProcessEventHandlerTest extends KernelTestCase
                 ['module' => 'app/orders', 'function' => 'load', 'lineno' => $line, 'in_app' => true],
             ]],
         ]]]];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function builtPayload(string $hash): array
+    {
+        return EventFactory::exception('TypeError', 'Cannot read id', [
+            ['filename' => 'https://shop.example.com/assets/app-'.$hash.'.js', 'function' => 'submitCheckout', 'in_app' => true],
+        ]);
+    }
+
+    private function fingerprint(string $hash): string
+    {
+        return (new Grouper())->fingerprint(EventFactory::normalized($this->builtPayload($hash)));
+    }
+
+    private function oldIssue(string $hash): Issue
+    {
+        $fingerprint = (new Grouper())->previousFingerprint(EventFactory::normalized($this->builtPayload($hash)));
+        $issue = new Issue($this->project, $fingerprint, 'TypeError: Cannot read id', null, Level::Error, new \DateTimeImmutable('2026-09-20 10:00'));
+        $this->entityManager->persist($issue);
+        $this->entityManager->flush();
+
+        return $issue;
     }
 
     /**

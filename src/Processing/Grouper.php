@@ -10,22 +10,30 @@ final class Grouper
 
     public function fingerprint(NormalizedEvent $event): string
     {
-        return hash('sha256', implode("\n", $this->parts($event)));
+        return self::hash($this->parts($event));
+    }
+
+    /**
+     * The fingerprint from before build hashes were ignored, used to find issues stored under it.
+     */
+    public function previousFingerprint(NormalizedEvent $event): string
+    {
+        return self::hash($this->parts($event, true));
     }
 
     /**
      * @return list<string>
      */
-    public function parts(NormalizedEvent $event): array
+    public function parts(NormalizedEvent $event, bool $previousRule = false): array
     {
         if (null === $event->fingerprint) {
-            return $this->defaultParts($event);
+            return $this->defaultParts($event, $previousRule);
         }
 
         $parts = [];
         foreach ($event->fingerprint as $part) {
             if (\in_array($part, self::DEFAULT_MARKERS, true)) {
-                array_push($parts, ...$this->defaultParts($event));
+                array_push($parts, ...$this->defaultParts($event, $previousRule));
             } else {
                 $parts[] = 'custom:'.$part;
             }
@@ -35,11 +43,19 @@ final class Grouper
     }
 
     /**
+     * @param list<string> $parts
+     */
+    private static function hash(array $parts): string
+    {
+        return hash('sha256', implode("\n", $parts));
+    }
+
+    /**
      * @return list<string>
      */
-    private function defaultParts(NormalizedEvent $event): array
+    private function defaultParts(NormalizedEvent $event, bool $previousRule): array
     {
-        $parts = $this->exceptionParts($event);
+        $parts = $this->exceptionParts($event, $previousRule);
         if ([] !== $parts) {
             return $parts;
         }
@@ -54,7 +70,7 @@ final class Grouper
     /**
      * @return list<string>
      */
-    private function exceptionParts(NormalizedEvent $event): array
+    private function exceptionParts(NormalizedEvent $event, bool $previousRule): array
     {
         $parts = [];
         foreach ($event->exceptions as $exception) {
@@ -64,10 +80,21 @@ final class Grouper
             }
 
             $parts[] = 'type:'.($exception['type'] ?? '');
+            $needsValue = [] === $frames;
             foreach ($frames as $frame) {
-                $parts[] = 'frame:'.$this->frameKey($frame);
+                $builtFile = $previousRule ? null : BuiltAsset::name(self::file($frame));
+                if (null === $builtFile) {
+                    $parts[] = 'frame:'.($previousRule ? self::frameKey($frame) : self::frameKey(self::withoutHost($frame)));
+                    continue;
+                }
+
+                $function = BuiltAsset::readableFunction(self::text($frame['function'] ?? null));
+                $needsValue = '' === $function;
+                if (!$needsValue) {
+                    $parts[] = 'frame:'.$builtFile.'|'.$function;
+                }
             }
-            if ([] === $frames && null !== $exception['value']) {
+            if ($needsValue && null !== $exception['value']) {
                 $parts[] = 'value:'.self::normalizeMessage($exception['value']);
             }
         }
@@ -90,12 +117,32 @@ final class Grouper
     /**
      * @param array<string, mixed> $frame
      */
-    private function frameKey(array $frame): string
+    private static function frameKey(array $frame): string
     {
-        $location = $frame['module'] ?? $frame['filename'] ?? $frame['abs_path'] ?? '';
-        $function = $frame['function'] ?? '';
+        return self::text($frame['module'] ?? self::file($frame)).'|'.self::text($frame['function'] ?? null);
+    }
 
-        return (\is_string($location) ? $location : '').'|'.(\is_string($function) ? $function : '');
+    /**
+     * @param array<string, mixed> $frame
+     *
+     * @return array<string, mixed>
+     */
+    private static function withoutHost(array $frame): array
+    {
+        return ['filename' => BuiltAsset::path(self::file($frame))] + $frame;
+    }
+
+    /**
+     * @param array<string, mixed> $frame
+     */
+    private static function file(array $frame): string
+    {
+        return self::text($frame['filename'] ?? $frame['abs_path'] ?? null);
+    }
+
+    private static function text(mixed $value): string
+    {
+        return \is_string($value) ? $value : '';
     }
 
     public static function normalizeMessage(string $message): string

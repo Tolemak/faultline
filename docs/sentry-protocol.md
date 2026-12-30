@@ -17,6 +17,17 @@ Apps keep the official Sentry SDKs and only point the DSN here. Tested with the 
 | Scrubbing | Before the event is saved, secrets, card numbers and IBANs are masked as described in [What is masked](#what-is-masked). This backs up scrubbing in the SDK rather than replacing it. Until then the raw payload waits in the Messenger queue; when retries run out it stays in the `failed` queue in PostgreSQL, which `faultline:purge` empties after 30 days |
 | Not supported | Breadcrumbs, performance data, release health, attachments and minidumps, profiles, cron monitors, logs, source maps and debug symbols |
 
+## Grouping of frontend builds
+
+An error stays one issue after a new frontend build. Only the grouping changes; the stored event keeps the original names.
+
+- The host and the query string of a script address do not count.
+- A build hash at the end of a `.js`, `.mjs` or `.cjs` name does not count: 7 or 8 mixed characters (`index-BkD2x9Qe.js`) or 4 to 64 hex ones with both digits and letters (`chunk.8f3e.min.js`). Names such as `app-settings.js` and `jquery-3.7.1.js` stay different. A hash that looks like a word or a plain number is not recognised.
+- In files with such a hash, function names of one or two characters do not count. When the failing function has no readable name, the normalised error message is used too.
+- A `fingerprint` sent by the client is not changed; only `{{ default }}` in it follows these rules.
+
+An issue from before this rule moves to the new grouping with its next event from the same build, without an alert. Two old issues that now match are not joined: the newer one goes on.
+
 ## What is masked
 
 | Data | What happens |

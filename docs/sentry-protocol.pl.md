@@ -17,6 +17,17 @@ Aplikacje zostają przy oficjalnych SDK Sentry i zmieniają tylko DSN. Sprawdzon
 | Czyszczenie danych | Przed zapisem zdarzenia sekrety, numery kart i IBAN-y są maskowane zgodnie z opisem w sekcji [Co jest maskowane](#co-jest-maskowane). Uzupełnia to czyszczenie w SDK, a nie je zastępuje. Do zapisu surowy payload czeka w kolejce Messengera; po wyczerpaniu ponowień zostaje w kolejce `failed` w PostgreSQL, którą `faultline:purge` czyści po 30 dniach |
 | Bez obsługi | Breadcrumbs, dane wydajności, release health, załączniki i minidumpy, profile, monitory cron, logi, source mapy i symbole debugowania |
 
+## Grupowanie buildów frontendu
+
+Błąd pozostaje jednym zgłoszeniem po nowym buildzie frontendu. Zmienia się tylko grupowanie; zapisane zdarzenie zachowuje oryginalne nazwy.
+
+- Host i query string w adresie skryptu się nie liczą.
+- Hash builda na końcu nazwy `.js`, `.mjs` lub `.cjs` się nie liczy: 7 lub 8 wymieszanych znaków (`index-BkD2x9Qe.js`) albo od 4 do 64 znaków szesnastkowych, w tym cyfry i litery (`chunk.8f3e.min.js`). Nazwy takie jak `app-settings.js` i `jquery-3.7.1.js` pozostają różne. Hash, który wygląda jak słowo lub zwykła liczba, nie jest rozpoznawany.
+- W plikach z takim hashem nie liczą się nazwy funkcji mające jeden lub dwa znaki. Gdy funkcja, w której wystąpił błąd, nie ma czytelnej nazwy, używany jest też znormalizowany komunikat błędu.
+- `fingerprint` wysłany przez klienta się nie zmienia; te zasady dotyczą w nim tylko `{{ default }}`.
+
+Zgłoszenie sprzed tej zmiany przechodzi do nowego grupowania przy następnym zdarzeniu z tego samego builda, bez alertu. Dwa stare zgłoszenia, które teraz do siebie pasują, nie są łączone: dalej działa nowsze.
+
 ## Co jest maskowane
 
 | Dane | Co się dzieje |

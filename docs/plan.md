@@ -35,7 +35,7 @@ Ingest only validates, authenticates and dispatches. The worker normalizes, scru
 ## Grouping
 
 1. `fingerprint` from the event, with `{{ default }}` expanded.
-2. Exception chain: type + in-app frames (module/function or file/function, no line numbers). Falls back to all frames when none are in-app.
+2. Exception chain: type + in-app frames (module/function or file/function, no line numbers). Falls back to all frames when none are in-app. Build hashes and minified names are left out ([details](sentry-protocol.md#grouping-of-frontend-builds)).
 3. Message template (`logentry.message`, else `message`) with numbers, uuids, hex and quoted strings replaced.
 
 SHA-256 of the parts → `Issue`. A new event on a resolved issue reopens it as a regression.

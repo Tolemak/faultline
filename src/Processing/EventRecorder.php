@@ -23,14 +23,14 @@ final readonly class EventRecorder
     ) {
     }
 
-    public function record(Project $project, NormalizedEvent $event, string $fingerprint, IssueSummary $summary, \DateTimeImmutable $receivedAt): ?RecordedEvent
+    public function record(Project $project, NormalizedEvent $event, string $fingerprint, IssueSummary $summary, \DateTimeImmutable $receivedAt, ?string $previousFingerprint = null): ?RecordedEvent
     {
-        return $this->entityManager->wrapInTransaction(function () use ($project, $event, $fingerprint, $summary, $receivedAt): ?RecordedEvent {
+        return $this->entityManager->wrapInTransaction(function () use ($project, $event, $fingerprint, $summary, $receivedAt, $previousFingerprint): ?RecordedEvent {
             if ($this->events->existsForProject($project, $event->eventId)) {
                 return null;
             }
 
-            $issue = $this->issues->findOneByFingerprint($project, $fingerprint);
+            $issue = $this->findIssue($project, $fingerprint, $previousFingerprint ?? $fingerprint);
             $change = null;
             if (null === $issue) {
                 $issue = new Issue($project, $fingerprint, $summary->title, $summary->culprit, $event->level, $event->occurredAt);
@@ -51,5 +51,35 @@ final readonly class EventRecorder
 
             return new RecordedEvent($issue, $change);
         });
+    }
+
+    /**
+     * Moves an issue stored under the previous fingerprint to the current one. When both exist, the newer issue goes on
+     * and the older one keeps its events. A second worker that moves another issue hits the unique index and is retried.
+     */
+    private function findIssue(Project $project, string $fingerprint, string $previousFingerprint): ?Issue
+    {
+        $current = $this->issues->findOneByFingerprint($project, $fingerprint);
+        if ($previousFingerprint === $fingerprint) {
+            return $current;
+        }
+
+        $previous = $this->issues->findOneByFingerprint($project, $previousFingerprint);
+        if (null === $previous) {
+            return $current;
+        }
+
+        if (null !== $current) {
+            if ($current->getId() > $previous->getId()) {
+                return $current;
+            }
+            $current->changeFingerprint(hash('sha256', 'replaced:'.$current->getId()));
+            $this->entityManager->flush();
+        }
+
+        $previous->changeFingerprint($fingerprint);
+        $this->entityManager->flush();
+
+        return $previous;
     }
 }
