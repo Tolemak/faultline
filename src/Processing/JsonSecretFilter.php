@@ -21,9 +21,9 @@ final class JsonSecretFilter
     /**
      * In broken JSON a quote may be missing, so there any text in front of a colon counts as a key.
      *
-     * @param \Closure(string): bool $isSecretKey
+     * @param \Closure(string, string): bool $isSecret gets the key and the start of the value
      */
-    public static function filter(string $json, \Closure $isSecretKey): string
+    public static function filter(string $json, \Closure $isSecret): string
     {
         $pattern = self::isValid($json) ? self::KEY : self::LOOSE_KEY;
         $filtered = '';
@@ -32,7 +32,7 @@ final class JsonSecretFilter
             $valueStart = $match[0][1] + \strlen($match[0][0]);
             $filtered .= substr($json, $offset, $valueStart - $offset);
             $offset = $valueStart;
-            if ($isSecretKey(self::decodeKey($match[1][0]))) {
+            if ($isSecret(self::decodeKey($match[1][0]), substr($json, $offset, TextSecretFilter::VALUE_START_LENGTH))) {
                 $filtered .= '"'.Scrubber::FILTERED.'"';
                 $offset = self::findValueEnd($json, $valueStart);
             }

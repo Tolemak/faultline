@@ -128,6 +128,11 @@ final class TextSecretFilterTest extends TestCase
         yield 'escaped quotes and slashes' => ['{"log":"password=\"a b\" ok","db":"postgres:\/\/user:abc@db\/x"}', '{"log":"password=[filtered] ok","db":"postgres:\/\/user:[filtered]@db\/x"}'];
         yield 'escaped backslash at the end of a value' => ['{"log":"password=abc\\\\","step":2}', '{"log":"password=[filtered]","step":2}'];
         yield 'quoted value that is cut off' => ['{"log":"password=\"a b","step":2}', '{"log":"password=[filtered]","step":2}'];
+        yield 'escaped quote inside a quoted value' => ['{"log":"password=\"foo bar\\\\\" xyz\""}', '{"log":"password=[filtered]"}'];
+        yield 'escaped quote inside a quoted value with text around it' => ['{"log":"a\n\"b\" password=\"foo bar\\\\\" xyz\" ok","step":2}', '{"log":"a\n\"b\" password=[filtered] ok","step":2}'];
+        yield 'escaped letters stay escaped' => ['{"log":"za\u017c\u00f3\u0142\u0107 token=abc \/x"}', '{"log":"za\u017c\u00f3\u0142\u0107 token=[filtered] \/x"}'];
+        yield 'plain letters stay plain' => ['{"log":"zażółć token=abc /x"}', '{"log":"zażółć token=[filtered] /x"}'];
+        yield 'escaped equals sign and line break' => ['{"log":"a\npass\u003Dabc"}', '{"log":"a\npass=[filtered]"}'];
         yield 'single quote that is not closed' => ['{"log":"password=\'a b","note":"it\'s"}', '{"log":"password=[filtered]","note":"it\'s"}'];
     }
 
@@ -139,6 +144,98 @@ final class TextSecretFilterTest extends TestCase
         self::assertSame($stored, $scrubber->scrubBody($body));
         self::assertSame($stored, $scrubber->scrubBody($stored));
         self::assertTrue(json_validate($stored));
+    }
+
+    public function testJsonBodyWithoutSecretsStaysByteForByte(): void
+    {
+        $body = "{ \"a\" : \"\\u0061\\/b/\\u00f3ó \\\"x\\\" \\\\ \xEB\",\n \"b\":[1.0, {}] }";
+
+        self::assertSame($body, (new Scrubber())->scrubBody($body));
+    }
+
+    public function testEscapedQuoteInACutOffJsonBodyLeavesNoPartOfTheSecret(): void
+    {
+        $stored = (new Scrubber())->scrubBody('{"log":"password=\"foo bar\\\\\" xyz\"","note":"cu');
+
+        self::assertSame('{"log":"password=[filtered]"note":"cu', $stored);
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function urlsWithPasswords(): iterable
+    {
+        yield 'question mark and a secret parameter' => ['https://u:abc?token=xyz@host', 'https://u:[filtered]@host'];
+        yield 'number sign and a question mark' => ['https://u:ab#cd?ef=1@host/x?token=abc', 'https://u:[filtered]@host/x?token=[filtered]'];
+        yield 'port in front of a parameter' => ['https://host:8080/?token=ab@cd', 'https://host:8080/?token=[filtered]'];
+    }
+
+    #[DataProvider('urlsWithPasswords')]
+    public function testPasswordInAUrlIsMaskedBeforeItsParameters(string $url, string $stored): void
+    {
+        $scrubber = new Scrubber();
+
+        self::assertSame($stored, $scrubber->scrubUrl($url));
+        self::assertSame('next='.$stored, $scrubber->scrubQueryString('next='.$url));
+    }
+
+    public function testParameterBehindAUrlInAQueryKeepsNoPartOfItsSecret(): void
+    {
+        $scrubber = new Scrubber();
+
+        self::assertSame('next=https://host:8080&token=[filtered]', $scrubber->scrubQueryString('next=https://host:8080&token=ab@cd'));
+        self::assertSame('next=redis://u:[filtered]@host&token=[filtered]', $scrubber->scrubQueryString('next=redis://u:abc@host&token=ab@cd'));
+        self::assertSame('redis://u:[filtered]@host/0', $scrubber->scrubString('redis://u:a@b&c@host/0'));
+    }
+
+    public function testSecretUnderANameLongerThanTheLimitIsMasked(): void
+    {
+        $prefix = str_repeat('a', 200);
+        $event = (new Scrubber())->scrubEvent(EventFactory::normalized([
+            'tags' => [$prefix.'_password' => 'hunter2'],
+            'request' => ['headers' => [$prefix.'_password' => 'hunter2']],
+        ]));
+        $harmless = EventFactory::normalized(['tags' => [[$prefix.'_name', 'kept']]]);
+
+        self::assertSame([$prefix => Scrubber::FILTERED], $event->tags);
+        self::assertSame(['headers' => [$prefix => Scrubber::FILTERED]], $event->request);
+        self::assertSame([$prefix => 'kept'], $harmless->tags);
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function workingDirectories(): iterable
+    {
+        yield 'path' => ['PWD', '/srv/app'];
+        yield 'other path' => ['PWD', '/tmp'];
+        yield 'previous directory' => ['OLDPWD', '/srv/app'];
+        yield 'small letters' => ['pwd', '~/app'];
+        yield 'drive letter' => ['Pwd', 'C:\app'];
+    }
+
+    #[DataProvider('workingDirectories')]
+    public function testWorkingDirectoryStays(string $key, string $path): void
+    {
+        $scrubber = new Scrubber();
+        $json = json_encode([$key => $path], \JSON_THROW_ON_ERROR);
+
+        self::assertSame([$key => $path], $scrubber->scrub([$key => $path]));
+        self::assertSame("env $key=$path failed", $scrubber->scrubString("env $key=$path failed"));
+        self::assertSame("env $key=\"$path\" failed", $scrubber->scrubString("env $key=\"$path\" failed"));
+        self::assertSame("$key=$path", $scrubber->scrubQueryString("$key=$path"));
+        self::assertSame($json, $scrubber->scrubBody($json));
+        self::assertSame([$key => $path], $scrubber->scrubEvent(EventFactory::normalized(['tags' => [$key => $path]]))->tags);
+    }
+
+    public function testOtherValuesAndNamesWithPwdAreMasked(): void
+    {
+        $scrubber = new Scrubber();
+
+        self::assertSame(['pwd' => Scrubber::FILTERED, 'db_pwd' => Scrubber::FILTERED], $scrubber->scrub(['pwd' => 'hunter2', 'db_pwd' => '/srv/app']));
+        self::assertSame('PWD=[filtered] db_pwd=[filtered]', $scrubber->scrubString('PWD=hunter2 db_pwd=/srv/app'));
+        self::assertSame('{"pwd":"[filtered]","db_pwd":"[filtered]"}', $scrubber->scrubBody('{"pwd":"\"/x","db_pwd":"/srv/app"}'));
+        self::assertSame('PWD=/srv?token=[filtered]', $scrubber->scrubString('PWD=/srv?token=abc'));
     }
 
     public function testQuotedSecretInATextThatOnlyLooksLikeJsonIsFiltered(): void

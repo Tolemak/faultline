@@ -12,6 +12,7 @@ final class EventNormalizer
     private const int MAX_FRAMES = 250;
     private const int MAX_CONTEXT_LINES = 10;
     private const int MAX_TAGS = 100;
+    private const int MAX_NAME_LENGTH = 200;
     private const int MAX_FINGERPRINT_PARTS = 20;
     private const int EARLIEST_TIMESTAMP = 946684800;
     private const int MAX_CLOCK_SKEW = 3600;
@@ -193,8 +194,8 @@ final class EventNormalizer
             if (\is_array($header)) {
                 $header = implode(', ', array_filter(array_map(static fn (mixed $item): ?string => Text::of($item, 200), $header), \is_string(...)));
             }
-            $name = Text::of($key, 200);
-            $text = Text::of($header, 200);
+            $name = Text::of($key, self::MAX_NAME_LENGTH);
+            $text = $this->namedText($key, $header);
             if (null !== $name && null !== $text) {
                 $headers[$name] = $text;
             }
@@ -220,8 +221,8 @@ final class EventNormalizer
             if (\is_array($tag) && array_is_list($tag) && 2 === \count($tag)) {
                 [$key, $tag] = $tag;
             }
-            $name = Text::of($key, 200);
-            $text = Text::of($tag, 200);
+            $name = Text::of($key, self::MAX_NAME_LENGTH);
+            $text = $this->namedText($key, $tag);
             if (null !== $name && null !== $text) {
                 $pairs[$name] = $text;
             }
@@ -231,6 +232,19 @@ final class EventNormalizer
         }
 
         return $pairs;
+    }
+
+    /**
+     * Masks a secret under a name longer than the limit, because the cut name may no longer show that it is one.
+     */
+    private function namedText(mixed $name, mixed $value): ?string
+    {
+        $text = Text::of($value, 200);
+        if (null === $text || !\is_string($name) || mb_strlen($name) <= self::MAX_NAME_LENGTH) {
+            return $text;
+        }
+
+        return (new Scrubber())->isSecret($name, $text) ? Scrubber::FILTERED : $text;
     }
 
     /**

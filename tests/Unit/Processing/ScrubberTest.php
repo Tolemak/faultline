@@ -635,6 +635,7 @@ final class ScrubberTest extends TestCase
         yield 'pairs' => ['/a?token=abc ', '/a?token=[filtered] '];
         yield 'encoded pairs' => ['%3Ftoken%3Dabc%26', '%3Ftoken%3D[filtered]%26'];
         yield 'quoted values' => ['token="a b" ', 'token=[filtered] '];
+        yield 'working directories' => ['PWD=/', 'PWD=/'];
         yield 'passwords' => ['db://u:abc@h/x ', 'db://u:[filtered]@h/x '];
     }
 
