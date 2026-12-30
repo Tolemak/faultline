@@ -41,7 +41,7 @@ Pola JSON:
 | `databaseBytes` | Rozmiar bazy |
 | `projects[]` | `slug`, `lastEvent` i `silentSeconds` ostatniego zapisanego zdarzenia według czasu odebrania; `null`, gdy projekt nie ma zapisanych zdarzeń |
 
-Komenda czyta kolejki `default` i `failed` transportu Doctrine. Przy innej nazwie kolejki lub innym transporcie w `MESSENGER_TRANSPORT_DSN` nie zobaczy czekających wiadomości.
+Komenda czyta kolejki transportu Doctrine: wiadomości z `failed` liczy jako nieudane, a z każdej innej kolejki jako czekające lub zaplanowane na później, więc nazwa kolejki w `MESSENGER_TRANSPORT_DSN` nie ma znaczenia. Przy innym transporcie nie zobaczy czekających wiadomości.
 
 ## Digest
 

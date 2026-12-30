@@ -8,7 +8,6 @@ use Doctrine\DBAL\Connection;
 
 final readonly class PipelineQuery
 {
-    private const string QUEUE = 'default';
     private const string FAILED_QUEUE = 'failed';
 
     public function __construct(private Connection $connection)
@@ -17,7 +16,8 @@ final readonly class PipelineQuery
 
     /**
      * Reads only columns of the queue index. A message waits from the moment it is due until it is
-     * handled, so one held by a crashed worker still counts and a planned retry does not.
+     * handled, so one held by a crashed worker still counts and a planned retry does not. Every queue
+     * but the failed one counts, because the transport DSN can set any queue name.
      */
     public function queue(\DateTimeImmutable $now): QueueStatus
     {
@@ -26,8 +26,8 @@ final readonly class PipelineQuery
             'SELECT COUNT(*) FILTER (WHERE available_at <= :now) AS waiting,
                     COUNT(*) FILTER (WHERE available_at > :now) AS delayed,
                     MIN(available_at) FILTER (WHERE available_at <= :now) AS oldest
-             FROM messenger_messages WHERE queue_name = :queue',
-            ['now' => $now->setTimezone($utc)->format('Y-m-d H:i:s'), 'queue' => self::QUEUE],
+             FROM messenger_messages WHERE queue_name <> :failed',
+            ['now' => $now->setTimezone($utc)->format('Y-m-d H:i:s'), 'failed' => self::FAILED_QUEUE],
         ) ?: [];
         $failed = $this->connection->fetchAssociative(
             'SELECT COUNT(*) AS failed, MAX(available_at) AS newest FROM messenger_messages WHERE queue_name = :queue',

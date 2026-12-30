@@ -13,6 +13,7 @@ use App\Tests\Support\EventSeeder;
 use App\Tests\Support\ProjectFixtures;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
+use Psr\Clock\ClockInterface;
 use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
@@ -118,6 +119,24 @@ final class PipelineStatusCommandTest extends KernelTestCase
         self::assertSame(['The oldest waiting message is 20 min 0 s old, the limit is 10 min.'], $this->reasons());
     }
 
+    public function testCountsWaitingMessagesOfEveryQueueButTheFailedOne(): void
+    {
+        $this->queueMessage('async', '-20 minutes');
+        $this->queueMessage('default', '-1 minute');
+        $this->queueMessage('async', '-1 minute', '+1 hour');
+        $this->queueMessage('failed', '-3 hours');
+        $tester = $this->tester();
+
+        self::assertSame(Command::FAILURE, $tester->execute(['--format' => 'json']));
+        $status = self::decode($tester);
+        self::assertSame(['waiting' => 2, 'oldestWaitingSeconds' => 1200, 'delayed' => 1], $status['queue'] ?? null);
+        self::assertSame(['count' => 1, 'newestSeconds' => 10800], $status['failed'] ?? null);
+        self::assertSame([
+            'The oldest waiting message is 20 min 0 s old, the limit is 10 min.',
+            'Messages in the failed queue: 1.',
+        ], $status['reasons'] ?? null);
+    }
+
     public function testDelayedMessagesAreOverdueOnlyAfterTheirPlannedTime(): void
     {
         $this->queueMessage('default', '-5 hours', '+1 minute');
@@ -149,6 +168,33 @@ final class PipelineStatusCommandTest extends KernelTestCase
 
         unlink($this->heartbeatPath);
         self::assertSame(['The worker heartbeat is missing or stale.'], $this->reasons());
+    }
+
+    /**
+     * The clock of the heartbeat makes the worker ping right after the first reading of the file.
+     */
+    public function testAPingDuringTheCheckDoesNotSplitTheReport(): void
+    {
+        touch($this->heartbeatPath, $this->clock->now()->getTimestamp() - 120);
+        $pingingClock = new class($this->clock, $this->heartbeatPath) implements ClockInterface {
+            public function __construct(private readonly ClockInterface $clock, private readonly string $path)
+            {
+            }
+
+            public function now(): \DateTimeImmutable
+            {
+                $now = $this->clock->now();
+                touch($this->path, $now->getTimestamp());
+
+                return $now;
+            }
+        };
+        $tester = $this->tester(heartbeatClock: $pingingClock);
+
+        self::assertSame(Command::FAILURE, $tester->execute(['--format' => 'json']));
+        $status = self::decode($tester);
+        self::assertSame(['pinged' => false, 'lastPing' => '2026-10-06T11:58:00+00:00'], $status['worker'] ?? null);
+        self::assertSame(['The worker heartbeat is missing or stale.'], $status['reasons'] ?? null);
     }
 
     public function testASilentProjectFailsOnlyWhenEventsAreExpected(): void
@@ -227,12 +273,12 @@ final class PipelineStatusCommandTest extends KernelTestCase
         ]);
     }
 
-    private function tester(string $telegramToken = '', string $telegramChat = ''): CommandTester
+    private function tester(string $telegramToken = '', string $telegramChat = '', ?ClockInterface $heartbeatClock = null): CommandTester
     {
         return new CommandTester(new PipelineStatusCommand(
             new PipelineQuery($this->connection),
             self::getContainer()->get(ProjectRepository::class),
-            new WorkerHeartbeat($this->heartbeatPath, $this->clock),
+            new WorkerHeartbeat($this->heartbeatPath, $heartbeatClock ?? $this->clock),
             new TelegramNotifier(new MockHttpClient(), $this->createStub(UrlGeneratorInterface::class), new NullLogger(), $telegramToken, $telegramChat),
             $this->clock,
         ));

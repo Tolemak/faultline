@@ -98,7 +98,8 @@ final class PipelineStatusCommand extends Command
     private function status(\DateTimeImmutable $now, array $projects, int $maxWait, array $expectations): array
     {
         $queue = $this->pipeline->queue($now);
-        $pinged = $this->heartbeat->isFresh();
+        $lastPing = $this->heartbeat->lastPingAt();
+        $pinged = $this->heartbeat->isFreshPing($lastPing);
 
         $reasons = [];
         if (null !== $queue->oldestWaitingSeconds && $queue->oldestWaitingSeconds > $maxWait * 60) {
@@ -127,7 +128,7 @@ final class PipelineStatusCommand extends Command
             'checkedAt' => $now->format(\DATE_ATOM),
             'queue' => ['waiting' => $queue->waiting, 'oldestWaitingSeconds' => $queue->oldestWaitingSeconds, 'delayed' => $queue->delayed],
             'failed' => ['count' => $queue->failed, 'newestSeconds' => $queue->newestFailedSeconds],
-            'worker' => ['pinged' => $pinged, 'lastPing' => $this->heartbeat->lastPingAt()?->format(\DATE_ATOM)],
+            'worker' => ['pinged' => $pinged, 'lastPing' => $lastPing?->format(\DATE_ATOM)],
             'telegram' => $this->telegram->isEnabled(),
             'lastPurge' => null,
             'databaseBytes' => $this->pipeline->databaseBytes(),

@@ -41,7 +41,7 @@ JSON fields:
 | `databaseBytes` | Database size |
 | `projects[]` | `slug`, `lastEvent` and `silentSeconds` of the last stored event, by the time it was received; `null` when no event is stored |
 
-The command reads the `default` and `failed` queues of the Doctrine transport. With another queue name or transport in `MESSENGER_TRANSPORT_DSN` the waiting messages are not seen.
+The command reads the queues of the Doctrine transport: messages in `failed` count as failed, messages in any other queue as waiting or planned for later, so the queue name in `MESSENGER_TRANSPORT_DSN` does not matter. With another transport there the waiting messages are not seen.
 
 ## Digest
 

@@ -39,7 +39,14 @@ final class WorkerHeartbeat
 
     public function isFresh(): bool
     {
-        $lastPing = $this->lastPingAt();
+        return $this->isFreshPing($this->lastPingAt());
+    }
+
+    /**
+     * Judges a ping already read with lastPingAt(), so a report can show the same ping it judged.
+     */
+    public function isFreshPing(?\DateTimeImmutable $lastPing): bool
+    {
         if (null === $lastPing) {
             return false;
         }
