@@ -116,6 +116,15 @@ final class IssuesListCommandTest extends KernelTestCase
         self::assertSame(Command::FAILURE, $tester->execute(['--format' => 'xml']));
     }
 
+    public function testRefusesAnEmptyProject(): void
+    {
+        $tester = $this->seededTester();
+
+        self::assertSame(Command::FAILURE, $tester->execute(['--project' => '']));
+        self::assertStringContainsString('The --project option needs a slug.', $tester->getDisplay());
+        self::assertStringNotContainsString('Fresh', $tester->getDisplay());
+    }
+
     public function testParsesRelativeAndAbsoluteSince(): void
     {
         $now = new \DateTimeImmutable('2026-10-06 12:00:00 UTC');

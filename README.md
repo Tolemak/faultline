@@ -18,6 +18,7 @@ Live demo (read-only, one-click login): [faultline-demo.tolemak.pl](https://faul
 | File | What |
 | --- | --- |
 | [docs/sentry-protocol.md](docs/sentry-protocol.md) | Which parts of the Sentry protocol work: endpoints, auth, compression, CORS, limits, stored data, scrubbing |
+| [docs/alerts.md](docs/alerts.md) | When Telegram alerts are sent, repeated, joined and dropped |
 | [docs/status-bar.md](docs/status-bar.md) | The shared `<tolemak-bar>` status bar: framework-free elements, theming, CSP, theme and language events |
 | [docs/plan.md](docs/plan.md) | The original plan: stack, protocol scope, domain, grouping, security, phases |
 | [docs/first-event.md](docs/first-event.md) | First event step by step |
@@ -46,7 +47,7 @@ Put a TLS reverse proxy in front of `127.0.0.1:$FAULTLINE_PORT`. Set `TRUSTED_PR
 
 Run `container/deploy.sh` from the repository root: it pulls, builds `web`, migrates in a one-off container, starts the stack and prunes dangling images.
 
-Before an update with a database migration, stop the worker: `docker compose -f container/compose.yaml stop worker`. The script does not do it, and an alert that a worker with the old code did not send in time may be lost. Events wait in the queue until the script starts the new worker.
+Before an update with a database migration, stop the worker: `docker compose -f container/compose.yaml stop worker`. The script does not do it, so that the old code does not run on the new schema. Events wait in the queue until the script starts the new worker.
 
 - `web` maps the loopback port to Apache on port 80. Its health check requests `GET /health`.
 - `worker` uses the same image as `www-data`. It runs `messenger:consume async` with a 3600-second time limit and a memory limit of 48 MiB by default. Docker restarts it on exit. On stop it gets `SIGTERM` and has 30 seconds to finish the current message. Every 30 seconds, `php bin/console faultline:worker:health` checks for a heartbeat no more than 90 seconds old. An unhealthy status alone does not restart the container.
@@ -66,7 +67,7 @@ See [console commands](docs/commands.md) for listing issues from the shell, proj
 
 ## Integrations
 
-- Telegram: set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` to get new issues and regressions, at most one message per issue per hour. An event from before you clicked Resolve does not count as a regression, even when it arrives later. Client clocks can be wrong, so an event that arrives later and is dated at most 5 minutes before Resolve still reopens the issue.
+- Telegram: set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` to get new issues and regressions, at most one message per issue per hour; see [Telegram alerts](docs/alerts.md) for outages, summaries and repeats. An event from before you clicked Resolve does not count as a regression, even when it arrives later. Client clocks can be wrong, so an event that arrives later and is dated at most 5 minutes before Resolve still reopens the issue.
 - Digest: set `DIGEST_TOKEN` (32+ characters) and call `GET /api/digest` with `Authorization: Bearer <token>`. It covers what Faultline received in the last 24 hours, also events that happened earlier. Empty or shorter tokens disable the endpoint (404); requests are limited to 10 per minute per IP (429).
 
 ## Tests

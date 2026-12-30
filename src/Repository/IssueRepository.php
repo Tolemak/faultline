@@ -54,78 +54,110 @@ class IssueRepository extends ServiceEntityRepository
     }
 
     /**
-     * An issue that was notified and has no pending event has nothing new to say, however long ago that was.
-     * Fails when the pending event is no longer the one in $issue, or when the issue was resolved or ignored.
+     * Unresolved issues with a pending alert that neither the hourly limit nor another send holds back, the longest waiting first.
+     *
+     * @return list<Issue>
      */
-    public function claimNotification(Issue $issue, \DateTimeImmutable $at, \DateTimeImmutable $notSince): bool
-    {
-        $eventId = $issue->getPendingEventId();
-        $builder = $this->createQueryBuilder('i')
-            ->update()
-            ->set('i.lastNotifiedAt', ':at')
-            ->where('i = :issue')
-            ->andWhere('i.status = :status')
-            ->setParameter('at', $at, Types::DATETIME_IMMUTABLE)
-            ->setParameter('issue', $issue)
-            ->setParameter('status', IssueStatus::Unresolved);
-
-        if (null === $eventId) {
-            $builder->andWhere('i.lastNotifiedAt IS NULL AND i.pendingEventId IS NULL');
-        } else {
-            $builder->andWhere('i.lastNotifiedAt IS NULL OR i.lastNotifiedAt <= :notSince')
-                ->andWhere('i.pendingEventId = :event')
-                ->setParameter('notSince', $notSince, Types::DATETIME_IMMUTABLE)
-                ->setParameter('event', $eventId, Types::STRING);
-        }
-
-        return 1 === $builder->getQuery()->execute();
-    }
-
-    /**
-     * After a failed claim tells an alert held by the limit, returned with its current state, from one that is not needed any more.
-     */
-    public function findAwaitingNotification(Issue $issue): ?Issue
+    public function findWaitingAlerts(\DateTimeImmutable $now, \DateTimeImmutable $notSince): array
     {
         $query = $this->createQueryBuilder('i')
-            ->where('i = :issue')
-            ->andWhere('i.status = :status')
-            ->andWhere('i.pendingEventId = :event')
-            ->setParameter('issue', $issue)
+            ->addSelect('p')
+            ->addSelect('COALESCE(i.regressedAt, i.firstReceivedAt) AS HIDDEN waitingSince')
+            ->join('i.project', 'p')
+            ->where('i.status = :status')
+            ->andWhere('i.pendingEventId IS NOT NULL')
+            ->andWhere('i.lastNotifiedAt IS NULL OR i.lastNotifiedAt <= :notSince')
+            ->andWhere('i.alertClaimedUntil IS NULL OR i.alertClaimedUntil <= :now')
+            ->orderBy('waitingSince')
+            ->addOrderBy('i.id')
             ->setParameter('status', IssueStatus::Unresolved)
-            ->setParameter('event', $issue->getPendingEventId(), Types::STRING)
+            ->setParameter('notSince', $notSince, Types::DATETIME_IMMUTABLE)
+            ->setParameter('now', $now, Types::DATETIME_IMMUTABLE)
             ->getQuery();
         $query->setHint(Query::HINT_REFRESH, true);
 
-        return $query->getOneOrNullResult();
+        return $query->getResult();
+    }
+
+    /**
+     * Fails with null when another send took the alert, or it changed or stopped being due since it was read.
+     * A lease that ran out means a send without a result, which is counted here. Returns that count.
+     */
+    public function claimAlert(Issue $issue, \DateTimeImmutable $now, \DateTimeImmutable $notSince, \DateTimeImmutable $until): ?int
+    {
+        $unconfirmed = $this->getEntityManager()->getConnection()->fetchOne(
+            <<<'SQL'
+                UPDATE issue
+                SET alert_unconfirmed = alert_unconfirmed + CASE WHEN alert_claimed_until IS NULL THEN 0 ELSE 1 END,
+                    alert_claimed_until = :until
+                WHERE id = :issue AND status = 'unresolved' AND pending_event_id = :event
+                    AND (last_notified_at IS NULL OR last_notified_at <= :notSince)
+                    AND (alert_claimed_until IS NULL OR alert_claimed_until <= :now)
+                RETURNING alert_unconfirmed
+            SQL,
+            ['issue' => $issue->getId(), 'event' => $issue->getPendingEventId(), 'now' => $now, 'notSince' => $notSince, 'until' => $until],
+            ['issue' => ParameterType::INTEGER, 'now' => Types::DATETIME_IMMUTABLE, 'notSince' => Types::DATETIME_IMMUTABLE, 'until' => Types::DATETIME_IMMUTABLE],
+        );
+
+        return false === $unconfirmed ? null : (int) $unconfirmed;
     }
 
     /**
      * Compares the event, so that a change recorded while the alert was being sent stays pending.
+     * An alert that is given up is confirmed too, as it may have arrived.
      */
-    public function confirmNotification(Issue $issue): void
+    public function confirmAlert(Issue $issue, \DateTimeImmutable $sentAt): void
     {
-        $this->createQueryBuilder('i')
-            ->update()
-            ->set('i.pendingEventId', 'NULL')
-            ->where('i = :issue')
-            ->andWhere('i.pendingEventId = :event')
-            ->setParameter('event', $issue->getPendingEventId(), Types::STRING)
-            ->setParameter('issue', $issue)
-            ->getQuery()
-            ->execute();
+        $this->getEntityManager()->getConnection()->executeStatement(
+            <<<'SQL'
+                UPDATE issue
+                SET last_notified_at = :sentAt,
+                    alert_claimed_until = NULL,
+                    alert_unconfirmed = CASE WHEN pending_event_id = :event THEN 0 ELSE alert_unconfirmed END,
+                    pending_event_id = CASE WHEN pending_event_id = :event THEN NULL ELSE pending_event_id END
+                WHERE id = :issue
+            SQL,
+            ['issue' => $issue->getId(), 'event' => $issue->getPendingEventId(), 'sentAt' => $sentAt],
+            ['issue' => ParameterType::INTEGER, 'sentAt' => Types::DATETIME_IMMUTABLE],
+        );
     }
 
-    public function releaseNotification(Issue $issue, \DateTimeImmutable $claimedAt): void
+    public function releaseAlert(Issue $issue, bool $mayHaveArrived): void
     {
-        $this->createQueryBuilder('i')
-            ->update()
-            ->set('i.lastNotifiedAt', 'NULL')
-            ->where('i = :issue')
-            ->andWhere('i.lastNotifiedAt = :claimedAt')
-            ->setParameter('claimedAt', $claimedAt, Types::DATETIME_IMMUTABLE)
-            ->setParameter('issue', $issue)
-            ->getQuery()
-            ->execute();
+        $this->getEntityManager()->getConnection()->executeStatement(
+            <<<'SQL'
+                UPDATE issue
+                SET alert_claimed_until = NULL,
+                    alert_unconfirmed = CASE WHEN :arrived AND pending_event_id = :event THEN 1 ELSE alert_unconfirmed END
+                WHERE id = :issue
+            SQL,
+            ['issue' => $issue->getId(), 'event' => $issue->getPendingEventId(), 'arrived' => $mayHaveArrived],
+            ['issue' => ParameterType::INTEGER, 'arrived' => ParameterType::BOOLEAN],
+        );
+    }
+
+    /**
+     * Drops the pending alerts that began to wait before $before and all but the newest $keep of the others. Returns how many.
+     */
+    public function dropWaitingAlerts(\DateTimeImmutable $before, int $keep): int
+    {
+        return (int) $this->getEntityManager()->getConnection()->executeStatement(
+            <<<'SQL'
+                UPDATE issue
+                SET pending_event_id = NULL, alert_claimed_until = NULL, alert_unconfirmed = 0
+                WHERE id IN (
+                    SELECT id FROM (
+                        SELECT id, COALESCE(regressed_at, first_received_at) AS since,
+                            ROW_NUMBER() OVER (ORDER BY COALESCE(regressed_at, first_received_at) DESC, id DESC) AS position
+                        FROM issue
+                        WHERE status = 'unresolved' AND pending_event_id IS NOT NULL
+                    ) waiting
+                    WHERE since < :before OR position > :keep
+                )
+            SQL,
+            ['before' => $before, 'keep' => $keep],
+            ['before' => Types::DATETIME_IMMUTABLE, 'keep' => ParameterType::INTEGER],
+        );
     }
 
     /**

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Command;
 
 use App\Entity\Issue;
+use App\Entity\Project;
 use App\Enum\IssueStatus;
 use App\Repository\IssueRepository;
 use App\Repository\ProjectRepository;
@@ -45,15 +46,11 @@ final class IssuesListCommand extends Command
     {
         $io = new SymfonyStyle($input, $output);
 
-        $slug = $input->getOption('project');
-        $project = null;
-        if (\is_string($slug) && '' !== $slug) {
-            $project = $this->projects->findOneBySlug($slug);
-            if (null === $project) {
-                $io->error('Unknown project.');
+        $project = $this->findProject($input->getOption('project'));
+        if (\is_string($project)) {
+            $io->error($project);
 
-                return Command::FAILURE;
-            }
+            return Command::FAILURE;
         }
 
         $statusOption = $input->getOption('status');
@@ -116,6 +113,21 @@ final class IssuesListCommand extends Command
         );
 
         return Command::SUCCESS;
+    }
+
+    /**
+     * @return Project|string|null the project, an error message, or null for all projects
+     */
+    private function findProject(mixed $slug): Project|string|null
+    {
+        if (!\is_string($slug)) {
+            return null;
+        }
+        if ('' === $slug) {
+            return 'The --project option needs a slug. Leave it out to list all projects.';
+        }
+
+        return $this->projects->findOneBySlug($slug) ?? 'Unknown project.';
     }
 
     public static function parseSince(string $value, \DateTimeImmutable $now): ?\DateTimeImmutable

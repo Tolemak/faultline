@@ -7,6 +7,7 @@ namespace App\Entity;
 use App\Enum\IssueStatus;
 use App\Enum\Level;
 use App\Repository\IssueRepository;
+use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 
 #[ORM\Entity(repositoryClass: IssueRepository::class)]
@@ -72,6 +73,18 @@ class Issue
      */
     #[ORM\Column(length: 32, nullable: true)]
     private ?string $pendingEventId;
+
+    /**
+     * The lease of the send in progress. A send that stores its result clears it.
+     */
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $alertClaimedUntil = null;
+
+    /**
+     * Sends of the pending alert that may have reached Telegram without a result.
+     */
+    #[ORM\Column(type: Types::SMALLINT, options: ['default' => 0])]
+    private int $alertUnconfirmed = 0;
 
     public function __construct(Project $project, string $fingerprint, string $title, ?string $culprit, Level $level, \DateTimeImmutable $seenAt, ?\DateTimeImmutable $receivedAt = null, ?string $eventId = null)
     {
@@ -161,10 +174,11 @@ class Issue
         return $this->pendingEventId;
     }
 
-    public function markNotified(\DateTimeImmutable $at): void
+    public function awaitAlert(string $eventId): void
     {
-        $this->lastNotifiedAt = $at;
-        $this->pendingEventId = null;
+        $this->pendingEventId = $eventId;
+        $this->alertClaimedUntil = null;
+        $this->alertUnconfirmed = 0;
     }
 
     public function recordEvent(string $title, ?string $culprit, Level $level, ?string $release, \DateTimeImmutable $seenAt, ?\DateTimeImmutable $receivedAt = null, ?string $eventId = null): bool
@@ -188,6 +202,8 @@ class Issue
             $this->status = IssueStatus::Unresolved;
             $this->regressedAt = $receivedAt;
             $this->pendingEventId = $eventId;
+            $this->alertClaimedUntil = null;
+            $this->alertUnconfirmed = 0;
 
             return true;
         }

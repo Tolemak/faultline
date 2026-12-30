@@ -86,18 +86,6 @@ final class IssueTest extends TestCase
         self::assertSame(IssueStatus::Unresolved, $issue->getStatus());
     }
 
-    public function testTracksNotifications(): void
-    {
-        $issue = $this->issue();
-        self::assertNull($issue->getLastNotifiedAt());
-
-        $issue->markNotified(new \DateTimeImmutable('2026-09-03 10:00'));
-        self::assertEquals(new \DateTimeImmutable('2026-09-03 10:00'), $issue->getLastNotifiedAt());
-        self::assertSame('abc', $issue->getFingerprint());
-        self::assertSame('Shop', $issue->getProject()->getName());
-        self::assertNull($issue->getId());
-    }
-
     private function issue(): Issue
     {
         $project = new Project('Shop', 'shop', str_repeat('a', 32), new \DateTimeImmutable('2026-01-01'));
