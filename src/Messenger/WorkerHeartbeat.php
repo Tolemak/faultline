@@ -39,14 +39,21 @@ final class WorkerHeartbeat
 
     public function isFresh(): bool
     {
-        clearstatcache(true, $this->path);
-        $timestamp = is_file($this->path) ? filemtime($this->path) : false;
-        if (false === $timestamp) {
+        $lastPing = $this->lastPingAt();
+        if (null === $lastPing) {
             return false;
         }
 
-        $age = $this->clock->now()->getTimestamp() - $timestamp;
+        $age = $this->clock->now()->getTimestamp() - $lastPing->getTimestamp();
 
         return $age >= 0 && $age <= self::MAX_AGE_SECONDS;
+    }
+
+    public function lastPingAt(): ?\DateTimeImmutable
+    {
+        clearstatcache(true, $this->path);
+        $timestamp = is_file($this->path) ? filemtime($this->path) : false;
+
+        return false === $timestamp ? null : $this->clock->now()->setTimestamp($timestamp);
     }
 }

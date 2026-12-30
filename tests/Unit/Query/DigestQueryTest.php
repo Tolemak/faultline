@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Unit\Query;
 
 use App\Query\DigestQuery;
+use App\Query\PipelineQuery;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Query;
@@ -35,9 +36,16 @@ final class DigestQueryTest extends TestCase
             self::logicalAnd(self::stringContains('received_at >= :from'), self::stringContains('received_at <= :to')),
             ['from' => '2026-09-26 10:00:00', 'to' => '2026-09-27 10:00:00'],
         )->willReturn([]);
+        $connection->method('fetchAssociative')->willReturn(
+            ['waiting' => 2, 'delayed' => 1, 'oldest' => '2026-09-27 09:45:00'],
+            ['failed' => 3, 'newest' => '2026-09-27 08:00:00'],
+        );
 
-        $digest = new DigestQuery($manager, $connection, $clock, $this->createStub(UrlGeneratorInterface::class));
-        $digest->build();
+        $digest = new DigestQuery($manager, $connection, $clock, $this->createStub(UrlGeneratorInterface::class), new PipelineQuery($connection));
+        $result = $digest->build();
+
+        self::assertSame(['generated_at', 'window', 'totals', 'new_issues', 'regressions', 'top_issues', 'pipeline'], array_keys($result));
+        self::assertSame(['waiting' => 2, 'oldest_waiting_seconds' => 900, 'failed' => 3], $result['pipeline']);
 
         foreach (['firstSeen' => $newIssues, 'regressedAt' => $regressions] as $field => $builder) {
             self::assertStringContainsString('i.'.$field.' >= :from', $builder->getDQL());

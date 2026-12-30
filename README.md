@@ -6,7 +6,7 @@
 
 Self-hosted error tracker for my own apps. It speaks the Sentry protocol, so apps keep the official Sentry SDKs and only point the DSN here. PHP 8.5, Symfony 8.2, PostgreSQL 18, Messenger.
 
-Live demo (read-only, one-click login): [faultline-demo.tolemak.pl](https://faultline-demo.tolemak.pl/demo). It runs on the same small VPS as production, within the memory limits from [Demo instance](docs/demo.md).
+Live demo (read-only, one-click login): [faultline-demo.tolemak.pl](https://faultline-demo.tolemak.pl/demo). It shares a small VPS with production ([memory limits](docs/demo.md)).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/issue-dark-en.webp">
@@ -18,8 +18,9 @@ Live demo (read-only, one-click login): [faultline-demo.tolemak.pl](https://faul
 | File | What |
 | --- | --- |
 | [docs/sentry-protocol.md](docs/sentry-protocol.md) | Which parts of the Sentry protocol work: endpoints, auth, compression, CORS, limits, stored data, scrubbing |
-| [docs/status-bar.md](docs/status-bar.md) | The shared `<tolemak-bar>` status bar: framework-free elements, theming, CSP, theme and language events |
-| [docs/plan.md](docs/plan.md) | The original plan: stack, protocol scope, domain, grouping, security, phases |
+| [docs/status-bar.md](docs/status-bar.md) | The shared `<tolemak-bar>` status bar |
+| [docs/plan.md](docs/plan.md) | The original plan |
+| [docs/monitoring.md](docs/monitoring.md) | Pipeline status and the digest `pipeline` object |
 | [docs/first-event.md](docs/first-event.md) | First event step by step |
 | [docs/demo.md](docs/demo.md) | How to run a read-only demo with sample data |
 
@@ -65,9 +66,10 @@ docker compose -f container/compose.yaml exec -T worker php bin/console faultlin
 | `faultline:user:create <username>` | Create the admin or reset its password |
 | `faultline:project:create <name> [--origin=…] [--retention=30]` | Create a project and print its DSN |
 | `faultline:project:rotate-key <slug>` | Replace the key and print the new DSN |
-| `faultline:issues:list [--project=<slug>] [--since=24h] [--new] [--status=…] [--limit=50] [--format=table\|json]` | List issues (metadata only, never event payloads) for a review from the shell; `--since` takes an ISO date or an age (`90m`, `24h`, `7d`, `2w`), `--new` applies it to first seen |
+| `faultline:issues:list [--project=<slug>] [--since=24h] [--new] [--status=…] [--limit=50] [--format=table\|json]` | List issues (metadata only, never event payloads); `--since` takes an ISO date or an age (`90m`, `24h`, `7d`, `2w`), `--new` applies it to first seen |
 | `faultline:purge` | Delete events past retention and empty issues |
 | `faultline:worker:health` | Exit with failure when the Messenger worker has not pinged within 90 seconds |
+| `faultline:pipeline:status [--max-wait=10] [--expect=<slug>:<hours>] [--format=text\|json]` | Show pipeline state; exit 1 when [something needs a look](docs/monitoring.md) |
 | `faultline:demo:seed --force` | Wipe the database and load synthetic demo data (only with `FAULTLINE_DEMO=1` and no users other than `demo`) |
 
 ## Integrations

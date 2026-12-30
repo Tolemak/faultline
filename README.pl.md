@@ -18,8 +18,9 @@ Demo na żywo (tylko do odczytu, logowanie jednym kliknięciem): [faultline-demo
 | Plik | Co |
 | --- | --- |
 | [docs/sentry-protocol.pl.md](docs/sentry-protocol.pl.md) | Które części protokołu Sentry działają: endpointy, uwierzytelnianie, kompresja, CORS, limity, zapisywane dane, czyszczenie |
-| [docs/status-bar.pl.md](docs/status-bar.pl.md) | Wspólny pasek statusu `<tolemak-bar>`: elementy bez frameworka, kolory, CSP, zdarzenia motywu i języka |
-| [docs/plan.md](docs/plan.md) | Pierwotny plan (po angielsku): stack, zakres protokołu, domena, grupowanie, bezpieczeństwo, etapy |
+| [docs/status-bar.pl.md](docs/status-bar.pl.md) | Wspólny pasek statusu `<tolemak-bar>` |
+| [docs/plan.md](docs/plan.md) | Pierwotny plan (po angielsku) |
+| [docs/monitoring.pl.md](docs/monitoring.pl.md) | Stan przetwarzania i obiekt `pipeline` w digeście |
 | [docs/first-event.pl.md](docs/first-event.pl.md) | Pierwsze zdarzenie krok po kroku |
 | [docs/demo.pl.md](docs/demo.pl.md) | Jak uruchomić demo tylko do odczytu z przykładowymi danymi |
 
@@ -65,9 +66,10 @@ docker compose -f container/compose.yaml exec -T worker php bin/console faultlin
 | `faultline:user:create <login>` | Tworzy admina albo zmienia mu hasło |
 | `faultline:project:create <nazwa> [--origin=…] [--retention=30]` | Tworzy projekt i wypisuje DSN |
 | `faultline:project:rotate-key <slug>` | Wymienia klucz i wypisuje nowy DSN |
-| `faultline:issues:list [--project=<slug>] [--since=24h] [--new] [--status=…] [--limit=50] [--format=table\|json]` | Wypisuje problemy (tylko metadane, nigdy treść zdarzeń) do przeglądu z konsoli; `--since` przyjmuje datę ISO albo wiek (`90m`, `24h`, `7d`, `2w`), `--new` stosuje go do pierwszego wystąpienia |
+| `faultline:issues:list [--project=<slug>] [--since=24h] [--new] [--status=…] [--limit=50] [--format=table\|json]` | Wypisuje problemy (tylko metadane, nigdy treść zdarzeń); `--since` przyjmuje datę ISO albo wiek (`90m`, `24h`, `7d`, `2w`), `--new` stosuje go do pierwszego wystąpienia |
 | `faultline:purge` | Usuwa zdarzenia po retencji i puste problemy |
 | `faultline:worker:health` | Kończy się błędem, gdy worker Messengera nie zgłosił się przez 90 sekund |
+| `faultline:pipeline:status [--max-wait=10] [--expect=<slug>:<godziny>] [--format=text\|json]` | Pokazuje stan kolejki, workera i bazy; kończy się kodem 1, gdy [coś wymaga uwagi](docs/monitoring.pl.md) |
 | `faultline:demo:seed --force` | Czyści bazę i wgrywa syntetyczne dane demo (tylko z `FAULTLINE_DEMO=1` i bez użytkowników innych niż `demo`) |
 
 ## Integracje
