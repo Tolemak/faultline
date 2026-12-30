@@ -11,6 +11,7 @@ use App\Enum\IssueStatus;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\DBAL\ParameterType;
 use Doctrine\DBAL\Types\Types;
+use Doctrine\ORM\Query;
 use Doctrine\Persistence\ManagerRegistry;
 
 /**
@@ -39,21 +40,48 @@ class IssueRepository extends ServiceEntityRepository
 
     /**
      * An issue that was notified and has no pending event has nothing new to say, however long ago that was.
+     * Fails when the pending event is no longer the one in $issue, or when the issue was resolved or ignored.
      */
     public function claimNotification(Issue $issue, \DateTimeImmutable $at, \DateTimeImmutable $notSince): bool
     {
-        $claimed = $this->createQueryBuilder('i')
+        $eventId = $issue->getPendingEventId();
+        $builder = $this->createQueryBuilder('i')
             ->update()
             ->set('i.lastNotifiedAt', ':at')
             ->where('i = :issue')
-            ->andWhere('i.lastNotifiedAt IS NULL OR (i.lastNotifiedAt <= :notSince AND i.pendingEventId IS NOT NULL)')
+            ->andWhere('i.status = :status')
             ->setParameter('at', $at, Types::DATETIME_IMMUTABLE)
-            ->setParameter('notSince', $notSince, Types::DATETIME_IMMUTABLE)
             ->setParameter('issue', $issue)
-            ->getQuery()
-            ->execute();
+            ->setParameter('status', IssueStatus::Unresolved);
 
-        return 1 === $claimed;
+        if (null === $eventId) {
+            $builder->andWhere('i.lastNotifiedAt IS NULL AND i.pendingEventId IS NULL');
+        } else {
+            $builder->andWhere('i.lastNotifiedAt IS NULL OR i.lastNotifiedAt <= :notSince')
+                ->andWhere('i.pendingEventId = :event')
+                ->setParameter('notSince', $notSince, Types::DATETIME_IMMUTABLE)
+                ->setParameter('event', $eventId, Types::STRING);
+        }
+
+        return 1 === $builder->getQuery()->execute();
+    }
+
+    /**
+     * After a failed claim tells an alert held by the limit, returned with its current state, from one that is not needed any more.
+     */
+    public function findAwaitingNotification(Issue $issue): ?Issue
+    {
+        $query = $this->createQueryBuilder('i')
+            ->where('i = :issue')
+            ->andWhere('i.status = :status')
+            ->andWhere('i.pendingEventId = :event')
+            ->setParameter('issue', $issue)
+            ->setParameter('status', IssueStatus::Unresolved)
+            ->setParameter('event', $issue->getPendingEventId(), Types::STRING)
+            ->getQuery();
+        $query->setHint(Query::HINT_REFRESH, true);
+
+        return $query->getOneOrNullResult();
     }
 
     /**

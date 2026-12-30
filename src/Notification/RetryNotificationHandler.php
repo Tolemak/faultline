@@ -17,11 +17,18 @@ final readonly class RetryNotificationHandler
     ) {
     }
 
+    /**
+     * Another pending event has its own message. The claim checks the event again, in case it changes after this check.
+     */
     public function __invoke(RetryNotification $message): void
     {
         $issue = $this->issues->find($message->issueId);
 
-        if (null !== $issue && !$this->notifier->deliver($issue, $message->change)) {
+        if (null === $issue || ($message->eventId ?? null) !== $issue->getPendingEventId()) {
+            return;
+        }
+
+        if (!$this->notifier->deliver($issue, $message->change)) {
             throw new \RuntimeException(\sprintf('Notification for issue %d was not delivered.', $message->issueId));
         }
     }

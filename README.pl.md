@@ -46,6 +46,8 @@ Przed `127.0.0.1:$FAULTLINE_PORT` postaw reverse proxy z TLS. W `TRUSTED_PROXIES
 
 W katalogu głównym repozytorium uruchom `container/deploy.sh`: pobiera zmiany, buduje `web`, wykonuje migracje w jednorazowym kontenerze, uruchamia usługi i usuwa nieużywane obrazy.
 
+Przed aktualizacją z migracją bazy zatrzymaj workera: `docker compose -f container/compose.yaml stop worker`. Skrypt tego nie robi, a powiadomienie, którego worker ze starym kodem nie zdążył wysłać, może przepaść. Zdarzenia czekają w kolejce, aż skrypt uruchomi nowego workera.
+
 - `web` przekierowuje lokalny port hosta na port 80 Apache. Kontrola stanu wysyła `GET /health`.
 - `worker` korzysta z tego samego obrazu i działa jako `www-data`. Uruchamia `messenger:consume async` z limitem czasu 3600 sekund i domyślnym limitem pamięci 48 MiB. Po zakończeniu procesu Docker uruchamia go ponownie. Co 30 sekund `php bin/console faultline:worker:health` sprawdza, czy worker zgłosił się w ciągu ostatnich 90 sekund. Sam status `unhealthy` nie powoduje restartu kontenera.
 - `db` uruchamia PostgreSQL 18 z wolumenem `db_data` i kontrolą stanu przez `pg_isready`. Limity zasobów znajdziesz w `container/compose.yaml`.
@@ -64,7 +66,7 @@ docker compose -f container/compose.yaml exec -T worker php bin/console faultlin
 
 ## Integracje
 
-- Telegram: ustaw `TELEGRAM_BOT_TOKEN` i `TELEGRAM_CHAT_ID`, żeby dostawać nowe problemy i regresje, najwyżej jedną wiadomość na problem na godzinę. Zdarzenie sprzed kliknięcia „Rozwiąż” nie jest regresją, nawet gdy dotrze później. Zegary klientów bywają niedokładne, więc zdarzenie, które dotrze później i ma datę mniej niż 5 minut sprzed „Rozwiąż”, nadal otwiera problem ponownie.
+- Telegram: ustaw `TELEGRAM_BOT_TOKEN` i `TELEGRAM_CHAT_ID`, żeby dostawać nowe problemy i regresje, najwyżej jedną wiadomość na problem na godzinę. Zdarzenie sprzed kliknięcia „Rozwiąż” nie jest regresją, nawet gdy dotrze później. Zegary klientów bywają niedokładne, więc zdarzenie, które dotrze później i ma datę najwyżej 5 minut sprzed „Rozwiąż”, nadal otwiera problem ponownie.
 - Digest: ustaw `DIGEST_TOKEN` (min. 32 znaki) i wołaj `GET /api/digest` z nagłówkiem `Authorization: Bearer <token>`. Obejmuje to, co Faultline odebrał w ciągu ostatnich 24 godzin, także zdarzenia, które zaszły wcześniej. Pusty lub krótszy token wyłącza endpoint (404); limit wynosi 10 żądań na minutę na IP (429).
 
 ## Testy

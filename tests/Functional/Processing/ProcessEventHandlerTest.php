@@ -215,13 +215,38 @@ final class ProcessEventHandlerTest extends KernelTestCase
     public function testRedeliveryStaysSilentOnceTheAlertWasSent(): void
     {
         $this->process('a0000000000000000000000000000001', $this->exceptionPayload());
-        self::getContainer()->get(IssueRepository::class)->confirmNotification($this->issues()[0]);
+        $issues = self::getContainer()->get(IssueRepository::class);
+        $issue = $this->issues()[0];
+        $now = new \DateTimeImmutable('2026-09-27 10:00');
+        self::assertTrue($issues->claimNotification($issue, $now, $now));
+        $issues->confirmNotification($issue);
         $this->entityManager->clear();
 
         $this->process('a0000000000000000000000000000001', $this->exceptionPayload());
 
         self::assertCount(1, $this->notifier->calls);
         self::assertSame(1, $this->issues()[0]->getEventCount());
+    }
+
+    public function testRedeliveryAlertsAboutAnIssueStoredByAWorkerWithTheOldCode(): void
+    {
+        $this->process('a0000000000000000000000000000001', $this->exceptionPayload());
+        $this->process('a0000000000000000000000000000002', $this->exceptionPayload());
+        $this->entityManager->getConnection()->executeStatement('UPDATE issue SET pending_event_id = NULL');
+        $this->entityManager->clear();
+
+        $this->process('a0000000000000000000000000000002', $this->exceptionPayload());
+        self::assertCount(1, $this->notifier->calls);
+
+        $this->process('a0000000000000000000000000000001', $this->exceptionPayload());
+        self::assertSame([IssueChange::New, IssueChange::New], array_column($this->notifier->calls, 1));
+
+        $this->entityManager->getConnection()->executeStatement("UPDATE issue SET last_notified_at = '2026-09-27 10:00:00'");
+        $this->entityManager->clear();
+        $this->process('a0000000000000000000000000000001', $this->exceptionPayload());
+
+        self::assertCount(2, $this->notifier->calls);
+        self::assertSame(2, $this->issues()[0]->getEventCount());
     }
 
     public function testSeparatesDifferentProblems(): void

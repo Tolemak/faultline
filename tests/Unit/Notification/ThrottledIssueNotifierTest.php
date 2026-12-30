@@ -13,6 +13,7 @@ use App\Notification\RetryNotificationHandler;
 use App\Notification\TelegramNotifier;
 use App\Notification\ThrottledIssueNotifier;
 use App\Repository\IssueRepository;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 use Symfony\Component\Clock\MockClock;
@@ -91,6 +92,23 @@ final class ThrottledIssueNotifierTest extends TestCase
         (new RetryNotificationHandler($notifier, $issues))(new RetryNotification(0, IssueChange::New));
     }
 
+    #[TestWith([null, 1], 'nothing else is waiting')]
+    #[TestWith(['e2', 0], 'a newer change is waiting')]
+    public function testReadsRetriesQueuedBeforeTheEventIdWasAdded(?string $pendingEventId, int $sent): void
+    {
+        $message = unserialize('O:29:"App\Message\RetryNotification":2:{s:7:"issueId";i:0;s:6:"change";E:32:"App\Notification\IssueChange:New";}');
+        self::assertInstanceOf(RetryNotification::class, $message);
+        $issues = $this->createStub(IssueRepository::class);
+        $issues->method('find')->willReturn($this->issue($pendingEventId));
+        $issues->method('claimNotification')->willReturn(true);
+        $client = new MockHttpClient();
+        $notifier = new ThrottledIssueNotifier($this->telegram($client), $issues, new MockClock(), $this->createStub(MessageBusInterface::class));
+
+        (new RetryNotificationHandler($notifier, $issues))($message);
+
+        self::assertSame($sent, $client->getRequestsCount());
+    }
+
     public function testQueuesNothingWhenTelegramIsNotConfigured(): void
     {
         $bus = $this->createMock(MessageBusInterface::class);
@@ -108,8 +126,8 @@ final class ThrottledIssueNotifierTest extends TestCase
         return new TelegramNotifier($client, $urls, new NullLogger(), $token, '-1');
     }
 
-    private function issue(): Issue
+    private function issue(?string $pendingEventId = null): Issue
     {
-        return new Issue(new Project('Shop', 'shop', str_repeat('a', 32), new \DateTimeImmutable()), 'f', 'Boom', null, Level::Error, new \DateTimeImmutable());
+        return new Issue(new Project('Shop', 'shop', str_repeat('a', 32), new \DateTimeImmutable()), 'f', 'Boom', null, Level::Error, new \DateTimeImmutable(), null, $pendingEventId);
     }
 }

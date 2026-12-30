@@ -14,14 +14,16 @@ use App\Notification\TelegramNotifier;
 use App\Notification\ThrottledIssueNotifier;
 use App\Repository\IssueRepository;
 use App\Tests\Support\EventSeeder;
+use App\Tests\Support\MessageBusSpy;
 use App\Tests\Support\ProjectFixtures;
 use Doctrine\ORM\EntityManagerInterface;
+use PHPUnit\Framework\Attributes\TestWith;
 use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
-use Symfony\Component\Messenger\MessageBusInterface;
+use Symfony\Component\Messenger\Stamp\DelayStamp;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 
 final class NotificationClaimTest extends KernelTestCase
@@ -33,11 +35,13 @@ final class NotificationClaimTest extends KernelTestCase
     private Issue $seenByFirstWorker;
     private Issue $seenBySecondWorker;
     private MockClock $clock;
+    private MessageBusSpy $bus;
 
     protected function setUp(): void
     {
         self::bootKernel();
         $container = self::getContainer();
+        $this->bus = new MessageBusSpy();
         $this->clock = new MockClock('2026-09-27 10:00:00');
         $this->issues = $container->get(IssueRepository::class);
         self::seedEvent($container, self::createProject($container), ['message' => 'Boom']);
@@ -65,7 +69,7 @@ final class NotificationClaimTest extends KernelTestCase
     {
         $client = new MockHttpClient();
         $retry = new RetryNotificationHandler($this->notifier($client), $this->issues);
-        $message = new RetryNotification($this->load()->getId() ?? 0, IssueChange::New);
+        $message = $this->retryOf($this->load(), IssueChange::New);
 
         $retry($message);
         $this->clock->modify('+3660 seconds');
@@ -73,9 +77,88 @@ final class NotificationClaimTest extends KernelTestCase
         $retry($message);
         self::assertSame(1, $client->getRequestsCount());
 
-        $this->regress();
-        $retry(new RetryNotification($message->issueId, IssueChange::Regression));
+        $retry($this->retryOf($this->regress(), IssueChange::Regression));
         self::assertSame(2, $client->getRequestsCount());
+    }
+
+    public function testALateRetryLeavesANewerRegressionToItsOwnMessage(): void
+    {
+        $client = new MockHttpClient();
+        $notifier = $this->notifier($client);
+        $retry = new RetryNotificationHandler($notifier, $this->issues);
+        $late = $this->retryOf($this->seenByFirstWorker, IssueChange::New);
+        $regression = $this->retryOf($this->regress(), IssueChange::Regression);
+
+        $retry($late);
+        $retry(new RetryNotification($late->issueId, IssueChange::New));
+        self::assertTrue($notifier->deliver($this->seenByFirstWorker, IssueChange::New));
+
+        self::assertSame(0, $client->getRequestsCount());
+        self::assertSame([], $this->bus->envelopes);
+        $issue = $this->load();
+        self::assertSame($regression->eventId, $issue->getPendingEventId());
+        self::assertNull($issue->getLastNotifiedAt());
+
+        $retry($regression);
+        self::assertSame(1, $client->getRequestsCount());
+        self::assertNull($this->load()->getPendingEventId());
+    }
+
+    public function testARegressionHeldByTheLimitIsSentOnceAtItsEnd(): void
+    {
+        $client = new MockHttpClient();
+        $notifier = $this->notifier($client);
+        $retry = new RetryNotificationHandler($notifier, $this->issues);
+
+        $notifier->notify($this->seenByFirstWorker, IssueChange::New);
+        $this->clock->modify('+50 minutes');
+        $regressed = $this->regress();
+        $notifier->notify($regressed, IssueChange::Regression);
+
+        self::assertSame(1, $client->getRequestsCount());
+        self::assertSame(1, $this->bus->dispatched());
+        self::assertSame(600_000, $this->bus->envelopes[0]->last(DelayStamp::class)?->getDelay());
+        $message = $this->bus->envelopes[0]->getMessage();
+        self::assertEquals($this->retryOf($regressed, IssueChange::Regression), $message);
+        self::assertInstanceOf(RetryNotification::class, $message);
+
+        $this->clock->modify('+10 minutes');
+        $this->load();
+        $retry($message);
+        self::assertSame(2, $client->getRequestsCount());
+        self::assertNull($this->load()->getPendingEventId());
+
+        $retry($message);
+        $this->clock->modify('+1 hour');
+        $this->load();
+        $retry($message);
+        self::assertSame(2, $client->getRequestsCount());
+        self::assertSame(1, $this->bus->dispatched());
+    }
+
+    #[TestWith([true], 'resolved')]
+    #[TestWith([false], 'ignored')]
+    public function testAHeldRegressionStaysSilentOnceTheIssueIsClosed(bool $resolved): void
+    {
+        $client = new MockHttpClient();
+        $notifier = $this->notifier($client);
+        $notifier->notify($this->seenByFirstWorker, IssueChange::New);
+        $this->clock->modify('+50 minutes');
+        $notifier->notify($this->regress(), IssueChange::Regression);
+        self::assertSame(1, $this->bus->dispatched());
+
+        $issue = $this->load();
+        if ($resolved) {
+            $issue->resolve($this->clock->now());
+        } else {
+            $issue->ignore();
+        }
+        self::getContainer()->get(EntityManagerInterface::class)->flush();
+        $this->clock->modify('+10 minutes');
+        (new RetryNotificationHandler($notifier, $this->issues))($this->retryOf($this->load(), IssueChange::Regression));
+
+        self::assertSame(1, $client->getRequestsCount());
+        self::assertSame(1, $this->bus->dispatched());
     }
 
     public function testRedeliveryAfterACrashBeforeSendingStillAlerts(): void
@@ -117,6 +200,8 @@ final class NotificationClaimTest extends KernelTestCase
         self::assertTrue($this->notifier($client)->deliver($this->seenByFirstWorker, IssueChange::New));
         self::assertSame(1, $client->getRequestsCount());
         self::assertSame(0, $inner->getRequestsCount());
+        self::assertSame(1, $this->bus->dispatched());
+        self::assertSame(3_600_000, $this->bus->envelopes[0]->last(DelayStamp::class)?->getDelay());
     }
 
     public function testFailedSendGivesTheTurnBack(): void
@@ -154,7 +239,7 @@ final class NotificationClaimTest extends KernelTestCase
         $this->clock->modify('+1 minute');
         $client = new MockHttpClient();
         $retry = new RetryNotificationHandler($this->notifier($client), $this->issues);
-        $retry(new RetryNotification($this->load()->getId() ?? 0, IssueChange::New));
+        $retry($this->retryOf($this->load(), IssueChange::New));
 
         self::assertSame(1, $client->getRequestsCount());
         self::assertEquals($this->clock->now(), $this->load()->getLastNotifiedAt());
@@ -181,6 +266,11 @@ final class NotificationClaimTest extends KernelTestCase
         return $issue;
     }
 
+    private function retryOf(Issue $issue, IssueChange $change): RetryNotification
+    {
+        return new RetryNotification($issue->getId() ?? 0, $change, $issue->getPendingEventId());
+    }
+
     private function notifier(MockHttpClient $client): ThrottledIssueNotifier
     {
         $urls = $this->createStub(UrlGeneratorInterface::class);
@@ -190,7 +280,7 @@ final class NotificationClaimTest extends KernelTestCase
             new TelegramNotifier($client, $urls, new NullLogger(), '1:x', '-1'),
             $this->issues,
             $this->clock,
-            $this->createStub(MessageBusInterface::class),
+            $this->bus,
         );
     }
 }

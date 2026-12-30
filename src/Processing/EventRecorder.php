@@ -29,11 +29,14 @@ final readonly class EventRecorder
     public function record(Project $project, NormalizedEvent $event, string $fingerprint, IssueSummary $summary, \DateTimeImmutable $receivedAt): ?RecordedEvent
     {
         return $this->entityManager->wrapInTransaction(function () use ($project, $event, $fingerprint, $summary, $receivedAt): ?RecordedEvent {
-            $recordedIssue = $this->events->findOneByEventId($project, $event->eventId)?->getIssue();
-            if (null !== $recordedIssue) {
-                return $event->eventId === $recordedIssue->getPendingEventId()
-                    ? new RecordedEvent($recordedIssue, null === $recordedIssue->getRegressedAt() ? IssueChange::New : IssueChange::Regression)
-                    : null;
+            $recorded = $this->events->findOneByEventId($project, $event->eventId);
+            if (null !== $recorded) {
+                $recordedIssue = $recorded->getIssue();
+                if ($event->eventId === $recordedIssue->getPendingEventId()) {
+                    return new RecordedEvent($recordedIssue, null === $recordedIssue->getRegressedAt() ? IssueChange::New : IssueChange::Regression);
+                }
+
+                return $this->isOpeningWithoutAlert($recorded) ? new RecordedEvent($recordedIssue, IssueChange::New) : null;
             }
 
             $issue = $this->issues->findOneByFingerprint($project, $fingerprint);
@@ -57,5 +60,17 @@ final readonly class EventRecorder
 
             return new RecordedEvent($issue, $change);
         });
+    }
+
+    /**
+     * A worker with the code from before pending_event_id stores a new issue without it.
+     */
+    private function isOpeningWithoutAlert(Event $event): bool
+    {
+        $issue = $event->getIssue();
+
+        return null === $issue->getPendingEventId()
+            && null === $issue->getLastNotifiedAt()
+            && $event === $this->events->findOneBy(['issue' => $issue], ['id' => 'ASC']);
     }
 }
