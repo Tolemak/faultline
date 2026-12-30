@@ -10,6 +10,7 @@ use App\Enum\IssueAction;
 use App\Enum\IssueStatus;
 use App\Ingest\EventId;
 use App\Notification\IssueNotifierInterface;
+use App\Notification\TelegramBackoff;
 use App\Notification\TelegramNotifier;
 use App\Notification\ThrottledIssueNotifier;
 use App\Processing\EventNormalizer;
@@ -27,13 +28,16 @@ use Doctrine\DBAL\ParameterType;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
+use Symfony\Component\Clock\Clock;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Clock\Test\ClockSensitiveTrait;
 use Symfony\Component\HttpClient\MockHttpClient;
-use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 
 final class ResolveInNextReleaseTest extends KernelTestCase
 {
+    use ClockSensitiveTrait;
     use EventSeeder;
     use ProjectFixtures;
 
@@ -49,13 +53,15 @@ final class ResolveInNextReleaseTest extends KernelTestCase
         $container = self::getContainer();
         $this->telegram = new MockHttpClient();
         $this->clock = new MockClock('2026-09-27 10:00:00');
+        Clock::set($this->clock);
         $urls = $this->createStub(UrlGeneratorInterface::class);
         $urls->method('generate')->willReturn('https://errors.example.com/projects/shop/issues/1');
         $container->set(IssueNotifierInterface::class, new ThrottledIssueNotifier(
             new TelegramNotifier($this->telegram, $urls, new NullLogger(), '1:x', '-1'),
             $container->get(IssueRepository::class),
             $this->clock,
-            $this->createStub(MessageBusInterface::class),
+            new TelegramBackoff(new ArrayAdapter(), $this->clock),
+            new NullLogger(),
         ));
 
         $this->entityManager = $container->get(EntityManagerInterface::class);
