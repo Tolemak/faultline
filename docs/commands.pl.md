@@ -1,0 +1,19 @@
+# Polecenia konsoli
+
+[English](commands.md)
+
+Każde polecenie uruchamiaj w kontenerze workera:
+
+```sh
+docker compose -f container/compose.yaml exec -T worker php bin/console <command>
+```
+
+| Komenda | Do czego |
+| --- | --- |
+| `faultline:user:create <login>` | Tworzy admina albo zmienia mu hasło |
+| `faultline:project:create <nazwa> [--origin=…] [--retention=30]` | Tworzy projekt i wypisuje DSN |
+| `faultline:project:rotate-key <slug>` | Wymienia klucz i wypisuje nowy DSN |
+| `faultline:issues:list [--project=<slug>] [--since=24h] [--new] [--status=…] [--limit=50] [--format=table\|json]` | Wypisuje problemy (tylko metadane, nigdy treść zdarzeń) do przeglądu z konsoli; `--since` przyjmuje datę ISO albo wiek (`90m`, `24h`, `7d`, `2w`) i liczy od chwili, gdy Faultline odebrał zdarzenia, `--new` wypisuje tylko problemy odebrane od tego czasu po raz pierwszy |
+| `faultline:purge` | Usuwa zdarzenia po retencji i puste problemy; ignorowane problemy zostają, więc nie wracają jako nowe |
+| `faultline:worker:health` | Kończy się błędem, gdy worker Messengera nie zgłosił się przez 90 sekund |
+| `faultline:demo:seed --force` | Czyści bazę i wgrywa syntetyczne dane demo (tylko z `FAULTLINE_DEMO=1` i bez użytkowników innych niż `demo`) |
