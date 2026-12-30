@@ -45,7 +45,7 @@ final readonly class ProcessEventHandler
         }
 
         $event = $this->scrubber->scrubEvent($this->normalizer->normalize($message->eventId, $payload, $message->receivedAt));
-        $recorded = $this->recorder->record($project, $event, $this->grouper->fingerprint($event), IssueSummary::of($event), $message->receivedAt);
+        $recorded = $this->recorder->record($project, $event, $this->grouper->fingerprint($event), IssueSummary::of($event), $message->receivedAt, $this->grouper->previousFingerprint($event));
 
         if (null !== $recorded && null !== $recorded->change) {
             $this->notifier->notify($recorded->issue, $recorded->change);

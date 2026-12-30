@@ -20,6 +20,21 @@ Apps keep the official Sentry SDKs and only point the DSN here. Tested with the 
 | Scrubbing | Before the event is saved, secrets, card numbers and IBANs are masked as described in [What is masked](#what-is-masked). This backs up scrubbing in the SDK rather than replacing it. Until then the raw payload waits in the Messenger queue; when retries run out it stays in the `failed` queue in PostgreSQL, which `faultline:purge` empties after 30 days |
 | Not supported | Performance data, release health, attachments and minidumps, profiles, logs, source maps and debug symbols |
 
+## Grouping of frontend builds
+
+An error stays one issue after a new frontend build. Only the grouping changes; the stored event keeps the original names.
+
+- The host and the query string of a script address do not count.
+- A build hash at the end of a `.js`, `.mjs` or `.cjs` name does not count: 7 or 8 mixed characters (`index-BkD2x9Qe.js`) or 4 to 64 hex ones with both digits and letters (`chunk.8f3e.min.js`), all lower-case or all upper-case (`app-AB12CD34.js`). Names such as `app-settings.js` and `jquery-3.7.1.js` stay different. A hash that looks like a word or a plain number is not recognised.
+- In files with such a hash, function names of one or two characters do not count, but the file name without its hash does. When the failing function has no readable name, the normalised error message is used too.
+- A `fingerprint` sent by the client is not changed; only `{{ default }}` in it follows these rules.
+
+Issues from before this rule:
+
+- An old issue is found only by an event that the old rule would have put in it: the same script addresses, including the host, the query string and the build hash, and the same function names. An event from another address or a newer build does not find it and may open a new issue, with an alert.
+- An event that finds an old issue is always added to it. If the issue was resolved, it reopens as a regression, with an alert; otherwise there is no alert.
+- With that event the old issue moves to the new grouping, unless another issue is already there. Old issues that now match are not joined: the first one to get an event moves and also takes the events of new builds; the others get only events that match their old grouping.
+
 ## What is masked
 
 | Data | What happens |

@@ -20,6 +20,21 @@ Aplikacje zostają przy oficjalnych SDK Sentry i zmieniają tylko DSN. Sprawdzon
 | Czyszczenie danych | Przed zapisem zdarzenia sekrety, numery kart i IBAN-y są maskowane zgodnie z opisem w sekcji [Co jest maskowane](#co-jest-maskowane). Uzupełnia to czyszczenie w SDK, a nie je zastępuje. Do zapisu surowy payload czeka w kolejce Messengera; po wyczerpaniu ponowień zostaje w kolejce `failed` w PostgreSQL, którą `faultline:purge` czyści po 30 dniach |
 | Bez obsługi | Dane wydajności, release health, załączniki i minidumpy, profile, logi, source mapy i symbole debugowania |
 
+## Grupowanie buildów frontendu
+
+Błąd pozostaje jednym zgłoszeniem po nowym buildzie frontendu. Zmienia się tylko grupowanie; zapisane zdarzenie zachowuje oryginalne nazwy.
+
+- Host i query string w adresie skryptu się nie liczą.
+- Hash builda na końcu nazwy `.js`, `.mjs` lub `.cjs` się nie liczy: 7 lub 8 wymieszanych znaków (`index-BkD2x9Qe.js`) albo od 4 do 64 znaków szesnastkowych, w tym cyfry i litery (`chunk.8f3e.min.js`), zapisanych samymi małymi albo samymi wielkimi literami (`app-AB12CD34.js`). Nazwy takie jak `app-settings.js` i `jquery-3.7.1.js` pozostają różne. Hash, który wygląda jak słowo lub zwykła liczba, nie jest rozpoznawany.
+- W plikach z takim hashem nie liczą się nazwy funkcji mające jeden lub dwa znaki, ale liczy się nazwa pliku bez hasha. Gdy funkcja, w której wystąpił błąd, nie ma czytelnej nazwy, używany jest też znormalizowany komunikat błędu.
+- `fingerprint` wysłany przez klienta się nie zmienia; te zasady dotyczą w nim tylko `{{ default }}`.
+
+Zgłoszenia sprzed tej zmiany:
+
+- Stare zgłoszenie znajduje tylko zdarzenie, które trafiłoby do niego według starej zasady: z tymi samymi adresami skryptów, razem z hostem, query stringiem i hashem builda, oraz tymi samymi nazwami funkcji. Zdarzenie z innego adresu lub nowszego builda go nie znajduje i może otworzyć nowe zgłoszenie, z alertem.
+- Zdarzenie, które znajdzie stare zgłoszenie, zawsze jest do niego dodawane. Jeśli zgłoszenie było rozwiązane, otwiera się ponownie jako regresja, z alertem; w innym przypadku alertu nie ma.
+- Przy tym zdarzeniu stare zgłoszenie przechodzi do nowego grupowania, chyba że jest tam już inne. Stare zgłoszenia, które teraz do siebie pasują, nie są łączone: przechodzi to, które pierwsze dostanie zdarzenie, i ono przyjmuje też zdarzenia z nowych buildów; pozostałe dostają tylko zdarzenia pasujące do ich starego grupowania.
+
 ## Co jest maskowane
 
 | Dane | Co się dzieje |

@@ -37,16 +37,16 @@ final readonly class EventRecorder
      * The lock on the issue makes workers with events of the same issue take turns, so none of them overwrites last_seen or the status with older data.
      * Another worker may store the same event while this one waits for the lock, so the check for a duplicate is repeated under it.
      */
-    public function record(Project $project, NormalizedEvent $event, string $fingerprint, IssueSummary $summary, \DateTimeImmutable $receivedAt): ?RecordedEvent
+    public function record(Project $project, NormalizedEvent $event, string $fingerprint, IssueSummary $summary, \DateTimeImmutable $receivedAt, ?string $previousFingerprint = null): ?RecordedEvent
     {
-        return $this->entityManager->wrapInTransaction(function () use ($project, $event, $fingerprint, $summary, $receivedAt): ?RecordedEvent {
+        return $this->entityManager->wrapInTransaction(function () use ($project, $event, $fingerprint, $summary, $receivedAt, $previousFingerprint): ?RecordedEvent {
             $recorded = $this->events->findOneByEventId($project, $event->eventId);
             if (null !== $recorded) {
                 return $this->withPendingAlert($recorded);
             }
 
             $releaseId = $this->registerRelease($project, $event->release);
-            $issue = $this->issues->findOneByFingerprint($project, $fingerprint);
+            $issue = $this->findIssue($project, $fingerprint, $previousFingerprint ?? $fingerprint);
             $change = null;
             if (null === $issue) {
                 $issue = new Issue($project, $fingerprint, $summary->title, $summary->culprit, $event->level, $event->occurredAt, $receivedAt, $event->eventId);
@@ -120,5 +120,28 @@ final readonly class EventRecorder
         }
 
         return $id;
+    }
+
+    /**
+     * An issue stored under the previous fingerprint always gets the event, so a resolved one reopens. It moves to the
+     * current fingerprint only when no other issue has it. When another worker has moved the issue first, the event goes
+     * to the issue with the current fingerprint. Two workers that move different issues to the same fingerprint hit the
+     * unique index and the second one is retried.
+     */
+    private function findIssue(Project $project, string $fingerprint, string $previousFingerprint): ?Issue
+    {
+        $previous = $previousFingerprint === $fingerprint ? null : $this->issues->findOneByFingerprint($project, $previousFingerprint);
+        $current = $this->issues->findOneByFingerprint($project, $fingerprint);
+        if (null === $previous) {
+            return $current;
+        }
+        if (null !== $current) {
+            return $previous;
+        }
+
+        $moved = $this->issues->moveFingerprint($previous, $previousFingerprint, $fingerprint);
+        $this->entityManager->refresh($previous);
+
+        return $moved ? $previous : $this->issues->findOneByFingerprint($project, $fingerprint);
     }
 }
