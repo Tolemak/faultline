@@ -34,8 +34,8 @@ final class IssuesListCommand extends Command
     {
         $this
             ->addOption('project', 'p', InputOption::VALUE_REQUIRED, 'Project slug')
-            ->addOption('since', null, InputOption::VALUE_REQUIRED, 'Only issues seen since a date (ISO 8601) or a relative age such as 90m, 24h, 7d')
-            ->addOption('new', null, InputOption::VALUE_NONE, 'Make --since apply to first seen instead of last seen')
+            ->addOption('since', null, InputOption::VALUE_REQUIRED, 'Only issues with events received since a date (ISO 8601) or a relative age such as 90m, 24h, 7d')
+            ->addOption('new', null, InputOption::VALUE_NONE, 'Make --since apply to the first received event instead of any event')
             ->addOption('status', 's', InputOption::VALUE_REQUIRED, 'unresolved, resolved or ignored')
             ->addOption('limit', 'l', InputOption::VALUE_REQUIRED, 'Maximum number of issues', '50')
             ->addOption('format', 'f', InputOption::VALUE_REQUIRED, 'table or json', 'table');

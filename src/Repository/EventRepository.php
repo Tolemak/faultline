@@ -19,8 +19,8 @@ class EventRepository extends ServiceEntityRepository
         parent::__construct($registry, Event::class);
     }
 
-    public function existsForProject(Project $project, string $eventId): bool
+    public function findOneByEventId(Project $project, string $eventId): ?Event
     {
-        return null !== $this->findOneBy(['project' => $project, 'eventId' => $eventId]);
+        return $this->findOneBy(['project' => $project, 'eventId' => $eventId]);
     }
 }

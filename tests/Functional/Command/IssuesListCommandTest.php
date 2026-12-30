@@ -44,6 +44,24 @@ final class IssuesListCommandTest extends KernelTestCase
         self::assertSame(1, $this->issueCount($tester, ['--limit' => '1']));
     }
 
+    public function testSinceCountsFromTheTimeOfReceipt(): void
+    {
+        $tester = $this->seededTester();
+        $container = self::getContainer();
+        $project = self::createProject($container, 'Mobile');
+        $happened = new \DateTimeImmutable('-2 days');
+        self::seedEvent($container, $project, ['message' => 'Known'], new \DateTimeImmutable('-5 days'));
+        self::seedEvent($container, $project, ['message' => 'Known', 'timestamp' => $happened->getTimestamp()], new \DateTimeImmutable('-1 hour'));
+        self::seedEvent($container, $project, ['message' => 'Offline', 'timestamp' => $happened->getTimestamp()], new \DateTimeImmutable('-1 hour'));
+
+        self::assertSame(2, $this->issueCount($tester, ['--project' => 'mobile', '--since' => '24h']));
+
+        $tester->execute(['--project' => 'mobile', '--since' => '24h', '--new' => true, '--format' => 'json']);
+        $rows = self::rows($tester);
+        self::assertSame(['Offline'], array_column($rows, 'title'));
+        self::assertSame([$happened->format(\DATE_ATOM)], array_column($rows, 'firstSeen'));
+    }
+
     public function testPrintsTable(): void
     {
         $tester = $this->seededTester();

@@ -9,6 +9,7 @@ use App\Entity\Project;
 use App\Enum\IssueStatus;
 use App\Query\IssueQuery;
 use App\Repository\IssueRepository;
+use App\Repository\ProjectRepository;
 use App\Tests\Support\AdminFixtures;
 use App\Tests\Support\EventSeeder;
 use App\Tests\Support\ProjectFixtures;
@@ -35,7 +36,7 @@ final class IssuePagesTest extends WebTestCase
     public function testListsUnresolvedIssuesByDefault(): void
     {
         $this->seedIssues();
-        $this->issue('Disk full')->resolve();
+        $this->issue('Disk full')->resolve(new \DateTimeImmutable());
         $this->flush();
 
         $crawler = $this->client->request('GET', '/projects/shop/issues');
@@ -173,6 +174,18 @@ final class IssuePagesTest extends WebTestCase
         self::assertResponseHeaderSame('Content-Type', 'text/vnd.turbo-stream.html; charset=UTF-8');
         self::assertStringContainsString('<turbo-stream action="replace" target="issue-status">', (string) $this->client->getResponse()->getContent());
         self::assertSelectorTextContains('.status__label', 'Resolved');
+        self::assertSame(IssueStatus::Resolved, $this->reload($issue)->getStatus());
+    }
+
+    public function testResolvedIssueStaysClosedForEarlierEvents(): void
+    {
+        $this->seedIssues();
+        $issue = $this->issue('Queue full');
+        $this->client->request('GET', '/projects/shop/issues/'.$issue->getId());
+        $this->client->submitForm('Resolve');
+
+        $project = self::getContainer()->get(ProjectRepository::class)->findOneBySlug('shop') ?? throw new \LogicException('Project not found.');
+        self::seedEvent(self::getContainer(), $project, ['message' => 'Queue full', 'timestamp' => time() - 600]);
         self::assertSame(IssueStatus::Resolved, $this->reload($issue)->getStatus());
     }
 

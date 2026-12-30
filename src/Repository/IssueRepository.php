@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace App\Repository;
 
+use App\Entity\Event;
 use App\Entity\Issue;
 use App\Entity\Project;
 use App\Enum\IssueStatus;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\DBAL\ParameterType;
 use Doctrine\DBAL\Types\Types;
+use Doctrine\ORM\Query;
 use Doctrine\Persistence\ManagerRegistry;
 
 /**
@@ -36,20 +38,66 @@ class IssueRepository extends ServiceEntityRepository
         );
     }
 
+    /**
+     * An issue that was notified and has no pending event has nothing new to say, however long ago that was.
+     * Fails when the pending event is no longer the one in $issue, or when the issue was resolved or ignored.
+     */
     public function claimNotification(Issue $issue, \DateTimeImmutable $at, \DateTimeImmutable $notSince): bool
     {
-        $claimed = $this->createQueryBuilder('i')
+        $eventId = $issue->getPendingEventId();
+        $builder = $this->createQueryBuilder('i')
             ->update()
             ->set('i.lastNotifiedAt', ':at')
             ->where('i = :issue')
-            ->andWhere('i.lastNotifiedAt IS NULL OR i.lastNotifiedAt <= :notSince')
+            ->andWhere('i.status = :status')
             ->setParameter('at', $at, Types::DATETIME_IMMUTABLE)
-            ->setParameter('notSince', $notSince, Types::DATETIME_IMMUTABLE)
+            ->setParameter('issue', $issue)
+            ->setParameter('status', IssueStatus::Unresolved);
+
+        if (null === $eventId) {
+            $builder->andWhere('i.lastNotifiedAt IS NULL AND i.pendingEventId IS NULL');
+        } else {
+            $builder->andWhere('i.lastNotifiedAt IS NULL OR i.lastNotifiedAt <= :notSince')
+                ->andWhere('i.pendingEventId = :event')
+                ->setParameter('notSince', $notSince, Types::DATETIME_IMMUTABLE)
+                ->setParameter('event', $eventId, Types::STRING);
+        }
+
+        return 1 === $builder->getQuery()->execute();
+    }
+
+    /**
+     * After a failed claim tells an alert held by the limit, returned with its current state, from one that is not needed any more.
+     */
+    public function findAwaitingNotification(Issue $issue): ?Issue
+    {
+        $query = $this->createQueryBuilder('i')
+            ->where('i = :issue')
+            ->andWhere('i.status = :status')
+            ->andWhere('i.pendingEventId = :event')
+            ->setParameter('issue', $issue)
+            ->setParameter('status', IssueStatus::Unresolved)
+            ->setParameter('event', $issue->getPendingEventId(), Types::STRING)
+            ->getQuery();
+        $query->setHint(Query::HINT_REFRESH, true);
+
+        return $query->getOneOrNullResult();
+    }
+
+    /**
+     * Compares the event, so that a change recorded while the alert was being sent stays pending.
+     */
+    public function confirmNotification(Issue $issue): void
+    {
+        $this->createQueryBuilder('i')
+            ->update()
+            ->set('i.pendingEventId', 'NULL')
+            ->where('i = :issue')
+            ->andWhere('i.pendingEventId = :event')
+            ->setParameter('event', $issue->getPendingEventId(), Types::STRING)
             ->setParameter('issue', $issue)
             ->getQuery()
             ->execute();
-
-        return 1 === $claimed;
     }
 
     public function releaseNotification(Issue $issue, \DateTimeImmutable $claimedAt): void
@@ -68,7 +116,7 @@ class IssueRepository extends ServiceEntityRepository
     /**
      * @return list<Issue>
      */
-    public function findForListing(?Project $project, ?\DateTimeImmutable $since, bool $bySinceFirstSeen, ?IssueStatus $status, int $limit): array
+    public function findForListing(?Project $project, ?\DateTimeImmutable $since, bool $onlyNew, ?IssueStatus $status, int $limit): array
     {
         $builder = $this->createQueryBuilder('i')
             ->addSelect('p')
@@ -81,7 +129,7 @@ class IssueRepository extends ServiceEntityRepository
             $builder->andWhere('i.project = :project')->setParameter('project', $project);
         }
         if (null !== $since) {
-            $builder->andWhere($bySinceFirstSeen ? 'i.firstSeen >= :since' : 'i.lastSeen >= :since')
+            $builder->andWhere($onlyNew ? 'i.firstReceivedAt >= :since' : \sprintf('EXISTS (SELECT e.id FROM %s e WHERE e.issue = i AND e.receivedAt >= :since)', Event::class))
                 ->setParameter('since', $since, Types::DATETIME_IMMUTABLE);
         }
         if (null !== $status) {

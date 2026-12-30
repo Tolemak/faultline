@@ -39,7 +39,7 @@ final class DigestQueryTest extends TestCase
         $digest = new DigestQuery($manager, $connection, $clock, $this->createStub(UrlGeneratorInterface::class));
         $digest->build();
 
-        foreach (['firstSeen' => $newIssues, 'regressedAt' => $regressions] as $field => $builder) {
+        foreach (['firstReceivedAt' => $newIssues, 'regressedAt' => $regressions] as $field => $builder) {
             self::assertStringContainsString('i.'.$field.' >= :from', $builder->getDQL());
             self::assertStringContainsString('i.'.$field.' <= :to', $builder->getDQL());
             self::assertEquals($from, $builder->getParameter('from')?->getValue());

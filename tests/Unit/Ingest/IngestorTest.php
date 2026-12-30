@@ -22,6 +22,7 @@ use Symfony\Component\Clock\MockClock;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\MessageBusInterface;
+use Symfony\Component\RateLimiter\LimiterInterface;
 use Symfony\Component\RateLimiter\Policy\NoLimiter;
 use Symfony\Component\RateLimiter\RateLimiterFactory;
 use Symfony\Component\RateLimiter\RateLimiterFactoryInterface;
@@ -202,6 +203,28 @@ final class IngestorTest extends TestCase
         $this->assertStatus(400, $request, Ingestor::ENDPOINT_ENVELOPE);
     }
 
+    #[TestWith([6])]
+    #[TestWith([7])]
+    public function testRefusesAnEnvelopeThatCanNeverFitTheRateLimit(int $events): void
+    {
+        $request = Request::create('/', 'POST', content: self::DSN_HEADER.str_repeat("\n{\"type\":\"event\"}\n{\"message\":\"x\"}", $events));
+        $this->bus->expects(self::never())->method('dispatch');
+        $this->limiter->method('create')->willReturn($this->limitOfFive());
+
+        $this->assertStatus(400, $request, Ingestor::ENDPOINT_ENVELOPE);
+    }
+
+    public function testAcceptsAnEnvelopeThatUsesTheWholeRateLimit(): void
+    {
+        $request = Request::create('/', 'POST', content: self::DSN_HEADER.str_repeat("\n{\"type\":\"event\"}\n{\"message\":\"x\"}", 5));
+        $this->bus->expects(self::exactly(5))->method('dispatch')->willReturnCallback(static fn (ProcessEvent $message): Envelope => new Envelope($message));
+        $this->limiter->method('create')->willReturn($this->limitOfFive());
+
+        $this->ingestor->ingest($this->project, $request, Ingestor::ENDPOINT_ENVELOPE);
+
+        $this->assertStatus(429, $request, Ingestor::ENDPOINT_ENVELOPE);
+    }
+
     public function testRateLimitsRepeatedAuthenticationFailuresPerClientIp(): void
     {
         $request = Request::create('/', 'POST', content: '{}'.'
@@ -233,6 +256,11 @@ final class IngestorTest extends TestCase
         for ($i = 0; $i < 5; ++$i) {
             self::assertSame(self::EVENT_ID, $this->ingestor->ingest($this->project, $request, Ingestor::ENDPOINT_ENVELOPE));
         }
+    }
+
+    private function limitOfFive(): LimiterInterface
+    {
+        return (new RateLimiterFactory(['id' => 'i', 'policy' => 'sliding_window', 'limit' => 5, 'interval' => '1 minute'], new InMemoryStorage()))->create('project-1');
     }
 
     private function assertStatus(int $status, Request $request, string $endpoint): void

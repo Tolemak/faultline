@@ -29,10 +29,16 @@ final readonly class ThrottledIssueNotifier implements IssueNotifierInterface
     public function notify(Issue $issue, IssueChange $change): void
     {
         if (!$this->deliver($issue, $change)) {
-            $this->bus->dispatch(new RetryNotification((int) $issue->getId(), $change), [new DelayStamp(self::RETRY_DELAY_MS)]);
+            $this->planRetry($issue, $change, self::RETRY_DELAY_MS);
         }
     }
 
+    /**
+     * Returns false only when sending failed. An alert held by the limit gets a retry at the end of it.
+     *
+     * The claim lets a message redelivered after a crash try again once INTERVAL_SECONDS pass, so redeliver_timeout must be longer.
+     * The confirmation makes the same message silent for good when the alert was already sent.
+     */
     public function deliver(Issue $issue, IssueChange $change): bool
     {
         if (!$this->inner->isEnabled()) {
@@ -40,8 +46,15 @@ final readonly class ThrottledIssueNotifier implements IssueNotifierInterface
         }
 
         $now = $this->clock->now();
+        $notSince = $now->modify(\sprintf('-%d seconds', self::INTERVAL_SECONDS));
 
-        if (!$this->issues->claimNotification($issue, $now, $now->modify(\sprintf('-%d seconds', self::INTERVAL_SECONDS)))) {
+        if (!$this->issues->claimNotification($issue, $now, $notSince)) {
+            $held = $this->issues->findAwaitingNotification($issue);
+            if (null !== $held) {
+                $seconds = ($held->getLastNotifiedAt() ?? $notSince)->getTimestamp() - $notSince->getTimestamp();
+                $this->planRetry($issue, $change, max(self::RETRY_DELAY_MS, $seconds * 1000));
+            }
+
             return true;
         }
 
@@ -51,6 +64,7 @@ final readonly class ThrottledIssueNotifier implements IssueNotifierInterface
             $sent = $this->inner->send($issue, $change);
         } finally {
             if ($sent) {
+                $this->issues->confirmNotification($issue);
                 $issue->markNotified($now);
             } else {
                 $this->issues->releaseNotification($issue, $now);
@@ -58,5 +72,10 @@ final readonly class ThrottledIssueNotifier implements IssueNotifierInterface
         }
 
         return $sent;
+    }
+
+    private function planRetry(Issue $issue, IssueChange $change, int $delayMs): void
+    {
+        $this->bus->dispatch(new RetryNotification((int) $issue->getId(), $change, $issue->getPendingEventId()), [new DelayStamp($delayMs)]);
     }
 }

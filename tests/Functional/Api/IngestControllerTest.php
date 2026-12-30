@@ -280,9 +280,11 @@ final class IngestControllerTest extends WebTestCase
         self::assertSame([], $this->queued());
     }
 
-    public function testRejectsEnvelopesWithMoreEventsThanTheRateLimit(): void
+    #[TestWith([6])]
+    #[TestWith([7])]
+    public function testRejectsEnvelopesWithMoreEventsThanTheRateLimit(int $events): void
     {
-        $items = array_fill(0, 7, ['event', ['message' => 'x']]);
+        $items = array_fill(0, $events, ['event', ['message' => 'x']]);
 
         $this->post('envelope', $this->envelope([], $items), ['HTTP_X_SENTRY_AUTH' => $this->auth()]);
 

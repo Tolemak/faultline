@@ -74,7 +74,7 @@ final readonly class DemoSeeder
             foreach ($events as [$ageSeconds, $index]) {
                 $issueSpec = $spec['issues'][$index];
                 if ('regressed' === ($issueSpec['status'] ?? null) && $ageSeconds < 2 * 86400 && isset($issues[$index]) && !isset($resolved[$index])) {
-                    $issues[$index]->resolve();
+                    $issues[$index]->resolve($now->modify('-2 days'));
                     $this->entityManager->flush();
                     $resolved[$index] = true;
                 }
@@ -91,7 +91,7 @@ final readonly class DemoSeeder
             foreach ($issues as $index => $issue) {
                 $status = $spec['issues'][$index]['status'] ?? null;
                 if ('resolved' === $status) {
-                    $issue->resolve();
+                    $issue->resolve($now);
                 } elseif ('ignored' === $status) {
                     $issue->ignore();
                 }

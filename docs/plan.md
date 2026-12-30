@@ -30,7 +30,7 @@ Contract tests run the official SDKs' serializers against the endpoints: `sentry
 - `IssueDailyCount`: issue, day, count. Feeds sparklines without scanning events.
 - `User`: single admin, created from the console.
 
-Ingest only validates, authenticates and dispatches. The worker normalizes, scrubs, groups, persists and notifies. Duplicate event ids are ignored.
+Ingest only validates, authenticates and dispatches. The worker normalizes, scrubs, groups, persists and notifies. Duplicate event ids are not stored again; a redelivered message that opened or reopened an issue only sends its notification, if that has not been sent yet.
 
 ## Grouping
 
@@ -38,7 +38,7 @@ Ingest only validates, authenticates and dispatches. The worker normalizes, scru
 2. Exception chain: type + in-app frames (module/function or file/function, no line numbers). Falls back to all frames when none are in-app.
 3. Message template (`logentry.message`, else `message`) with numbers, uuids, hex and quoted strings replaced.
 
-SHA-256 of the parts → `Issue`. A new event on a resolved issue reopens it as a regression.
+SHA-256 of the parts → `Issue`. A new event on a resolved issue reopens it as a regression, unless it was received before Resolve or is dated more than 5 minutes before it.
 
 ## Scrubbing
 
@@ -57,7 +57,7 @@ Before anything is stored: keys matching `password|passwd|secret|token|api_?key|
 ## Operations
 
 - `faultline:user:create`, `faultline:project:create`, `faultline:project:rotate-key`
-- `faultline:purge`: deletes events past retention and issues left without events. Cron daily.
+- `faultline:purge`: deletes events past retention and issues left without events, except ignored ones. Cron daily.
 - Telegram notifier: new issue and regression, one message per issue per hour at most, token and chat id from env. Disabled when unset.
 - `GET /api/digest` behind a bearer token from env: new issues, regressions and top issues from the last 24h as JSON. The home assistant bot reads it for its morning report.
 - Postgres tuned for a small box (`shared_buffers=32MB`, `max_connections=20`, `work_mem=2MB`, `maintenance_work_mem=32MB`, `effective_cache_size=256MB`, `autovacuum_max_workers=2`). Apache prefork `MaxRequestWorkers 2`, web `memory_limit=96M`. Memory limits: web 160M, worker 80M, db 128M. Worker runs with PHP `memory_limit=64M` and restarts with `--memory-limit=48M --time-limit=3600`.

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Maintenance;
 
 use App\Entity\Project;
+use App\Enum\IssueStatus;
 use App\Repository\ProjectRepository;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
@@ -37,7 +38,8 @@ final readonly class Purger
         }
 
         $issues = (int) $this->connection->executeStatement(
-            'DELETE FROM issue i WHERE NOT EXISTS (SELECT 1 FROM event e WHERE e.issue_id = i.id)',
+            'DELETE FROM issue i WHERE i.status <> :ignored AND NOT EXISTS (SELECT 1 FROM event e WHERE e.issue_id = i.id)',
+            ['ignored' => IssueStatus::Ignored->value],
         );
 
         $cutoff = $this->clock->now()->setTimezone(new \DateTimeZone('UTC'))->modify(\sprintf('-%d days', Project::DEFAULT_RETENTION_DAYS));

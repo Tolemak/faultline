@@ -46,6 +46,8 @@ Put a TLS reverse proxy in front of `127.0.0.1:$FAULTLINE_PORT`. Set `TRUSTED_PR
 
 Run `container/deploy.sh` from the repository root: it pulls, builds `web`, migrates in a one-off container, starts the stack and prunes dangling images.
 
+Before an update with a database migration, stop the worker: `docker compose -f container/compose.yaml stop worker`. The script does not do it, and an alert that a worker with the old code did not send in time may be lost. Events wait in the queue until the script starts the new worker.
+
 - `web` maps the loopback port to Apache on port 80. Its health check requests `GET /health`.
 - `worker` uses the same image as `www-data`. It runs `messenger:consume async` with a 3600-second time limit and a memory limit of 48 MiB by default. Docker restarts it on exit. Every 30 seconds, `php bin/console faultline:worker:health` checks for a heartbeat no more than 90 seconds old. An unhealthy status alone does not restart the container.
 - `db` runs PostgreSQL 18 with the `db_data` volume and a `pg_isready` health check. See `container/compose.yaml` for resource limits.
@@ -60,20 +62,12 @@ docker compose -f container/compose.yaml exec -T worker php bin/console faultlin
 
 ## Commands
 
-| Command | Purpose |
-| --- | --- |
-| `faultline:user:create <username>` | Create the admin or reset its password |
-| `faultline:project:create <name> [--origin=…] [--retention=30]` | Create a project and print its DSN |
-| `faultline:project:rotate-key <slug>` | Replace the key and print the new DSN |
-| `faultline:issues:list [--project=<slug>] [--since=24h] [--new] [--status=…] [--limit=50] [--format=table\|json]` | List issues (metadata only, never event payloads) for a review from the shell; `--since` takes an ISO date or an age (`90m`, `24h`, `7d`, `2w`), `--new` applies it to first seen |
-| `faultline:purge` | Delete events past retention and empty issues |
-| `faultline:worker:health` | Exit with failure when the Messenger worker has not pinged within 90 seconds |
-| `faultline:demo:seed --force` | Wipe the database and load synthetic demo data (only with `FAULTLINE_DEMO=1` and no users other than `demo`) |
+See [console commands](docs/commands.md) for listing issues from the shell, projects, keys and cleanup.
 
 ## Integrations
 
-- Telegram: set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` to get new issues and regressions, at most one message per issue per hour.
-- Digest: set `DIGEST_TOKEN` (32+ characters) and call `GET /api/digest` with `Authorization: Bearer <token>`. Empty or shorter tokens disable the endpoint (404); requests are limited to 10 per minute per IP (429).
+- Telegram: set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` to get new issues and regressions, at most one message per issue per hour. An event from before you clicked Resolve does not count as a regression, even when it arrives later. Client clocks can be wrong, so an event that arrives later and is dated at most 5 minutes before Resolve still reopens the issue.
+- Digest: set `DIGEST_TOKEN` (32+ characters) and call `GET /api/digest` with `Authorization: Bearer <token>`. It covers what Faultline received in the last 24 hours, also events that happened earlier. Empty or shorter tokens disable the endpoint (404); requests are limited to 10 per minute per IP (429).
 
 ## Tests
 

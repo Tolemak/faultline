@@ -5,6 +5,8 @@ framework:
         transports:
             async:
                 dsn: '%env(MESSENGER_TRANSPORT_DSN)%'
+                options:
+                    redeliver_timeout: 3660
                 retry_strategy:
                     service: App\Messenger\RetryStrategy
             failed: 'doctrine://default?queue_name=failed&auto_setup=0'
