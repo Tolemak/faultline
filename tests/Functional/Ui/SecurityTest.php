@@ -4,13 +4,19 @@ declare(strict_types=1);
 
 namespace App\Tests\Functional\Ui;
 
+use App\Enum\IssueStatus;
+use App\Repository\IssueRepository;
 use App\Tests\Support\AdminFixtures;
+use App\Tests\Support\EventSeeder;
+use App\Tests\Support\ProjectFixtures;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 final class SecurityTest extends WebTestCase
 {
     use AdminFixtures;
+    use EventSeeder;
+    use ProjectFixtures;
 
     private KernelBrowser $client;
 
@@ -30,6 +36,19 @@ final class SecurityTest extends WebTestCase
 
         $this->client->request('POST', '/projects');
         self::assertResponseRedirects('/login');
+    }
+
+    public function testAnonymousUsersCannotResolveIssues(): void
+    {
+        $container = self::getContainer();
+        self::seedEvent($container, self::createProject($container), ['message' => 'Boom']);
+        $issue = $container->get(IssueRepository::class)->findOneBy(['title' => 'Boom']) ?? throw new \LogicException('Issue not found.');
+
+        $this->client->request('POST', '/projects/shop/issues/'.$issue->getId().'/status', ['action' => 'resolve_next_release']);
+
+        self::assertResponseRedirects('/login');
+        $stored = self::getContainer()->get(IssueRepository::class)->findOneBy(['title' => 'Boom']);
+        self::assertSame(IssueStatus::Unresolved, $stored?->getStatus());
     }
 
     public function testHealthStaysPublic(): void

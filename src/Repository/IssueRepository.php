@@ -36,12 +36,21 @@ class IssueRepository extends ServiceEntityRepository
      */
     public function lock(Issue $issue): void
     {
-        $this->getEntityManager()->getConnection()->fetchOne(
-            'SELECT id FROM issue WHERE id = :issue FOR NO KEY UPDATE',
-            ['issue' => $issue->getId()],
-            ['issue' => ParameterType::INTEGER],
-        );
+        $this->lockRow((int) $issue->getId());
         $this->getEntityManager()->refresh($issue);
+    }
+
+    /**
+     * Returns null when the issue no longer exists.
+     */
+    public function lockById(int $id): ?Issue
+    {
+        $issue = $this->lockRow($id) ? $this->find($id) : null;
+        if (null !== $issue) {
+            $this->getEntityManager()->refresh($issue);
+        }
+
+        return $issue;
     }
 
     public function incrementEventCount(Issue $issue): void
@@ -199,5 +208,14 @@ class IssueRepository extends ServiceEntityRepository
         }
 
         return $builder->getQuery()->getResult();
+    }
+
+    private function lockRow(int $id): bool
+    {
+        return false !== $this->getEntityManager()->getConnection()->fetchOne(
+            'SELECT id FROM issue WHERE id = :issue FOR NO KEY UPDATE',
+            ['issue' => $id],
+            ['issue' => ParameterType::INTEGER],
+        );
     }
 }

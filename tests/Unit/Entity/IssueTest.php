@@ -65,6 +65,64 @@ final class IssueTest extends TestCase
         self::assertSame('e2', $issue->getPendingEventId());
     }
 
+    public function testStaysResolvedForReleasesKnownWhenResolvedInTheNextOne(): void
+    {
+        $issue = $this->issue();
+        $issue->resolveInNextRelease(5, new \DateTimeImmutable('2026-09-02'));
+        self::assertTrue($issue->isResolvedInNextRelease());
+
+        self::assertFalse($issue->recordEvent('t', null, Level::Error, 'v4', new \DateTimeImmutable('2026-09-03'), releaseId: 4));
+        self::assertFalse($issue->recordEvent('t', null, Level::Error, 'v5', new \DateTimeImmutable('2026-09-04'), releaseId: 5));
+        self::assertSame(IssueStatus::Resolved, $issue->getStatus());
+        self::assertNull($issue->getRegressedAt());
+        self::assertEquals(new \DateTimeImmutable('2026-09-04'), $issue->getLastSeen());
+
+        self::assertTrue($issue->recordEvent('t', null, Level::Error, 'v1', new \DateTimeImmutable('2026-09-05'), releaseId: 6));
+        self::assertSame(IssueStatus::Unresolved, $issue->getStatus());
+        self::assertFalse($issue->isResolvedInNextRelease());
+        self::assertEquals(new \DateTimeImmutable('2026-09-05'), $issue->getRegressedAt());
+    }
+
+    public function testEventsWithoutAReleaseReopenIssuesResolvedInTheNextOne(): void
+    {
+        $issue = $this->issue();
+        $issue->resolveInNextRelease(5, new \DateTimeImmutable('2026-09-02'));
+
+        self::assertTrue($issue->recordEvent('t', null, Level::Error, null, new \DateTimeImmutable('2026-09-03')));
+        self::assertSame(IssueStatus::Unresolved, $issue->getStatus());
+    }
+
+    public function testAnOlderEventWithoutAReleaseDoesNotReopenAnIssueResolvedInTheNextOne(): void
+    {
+        $issue = $this->issue();
+        $issue->resolveInNextRelease(5, new \DateTimeImmutable('2026-09-03 10:00'));
+
+        self::assertFalse($issue->recordEvent('t', null, Level::Error, null, new \DateTimeImmutable('2026-09-03 09:00'), new \DateTimeImmutable('2026-09-03 09:00')));
+        self::assertTrue($issue->isResolvedInNextRelease());
+    }
+
+    public function testAnyReleaseReopensWhenNoneWasKnown(): void
+    {
+        $issue = $this->issue();
+        $issue->resolveInNextRelease(0, new \DateTimeImmutable('2026-09-02'));
+
+        self::assertTrue($issue->recordEvent('t', null, Level::Error, 'v1', new \DateTimeImmutable('2026-09-03'), releaseId: 1));
+    }
+
+    public function testOtherStatusChangesForgetTheNextRelease(): void
+    {
+        foreach (['resolve', 'ignore', 'reopen'] as $action) {
+            $issue = $this->issue();
+            $issue->resolveInNextRelease(5, new \DateTimeImmutable('2026-09-02'));
+            match ($action) {
+                'resolve' => $issue->resolve(new \DateTimeImmutable('2026-09-02')),
+                'ignore' => $issue->ignore(),
+                'reopen' => $issue->reopen(),
+            };
+            self::assertFalse($issue->isResolvedInNextRelease(), $action);
+        }
+    }
+
     public function testKeepsTheTimeOfReceiptNextToTheEventTime(): void
     {
         $project = new Project('Shop', 'shop', str_repeat('a', 32), new \DateTimeImmutable('2026-01-01'));

@@ -66,8 +66,12 @@ final readonly class IncidentRecorder
         $monitor->changeState(MonitorState::Ok, $at);
 
         $issue = $this->issues->findOneByFingerprint($monitor->getProject(), $monitor->getFingerprint());
-        if (IssueStatus::Unresolved === $issue?->getStatus()) {
-            $issue->resolve();
+        if (null === $issue) {
+            return;
+        }
+        $this->issues->lock($issue);
+        if (IssueStatus::Unresolved === $issue->getStatus()) {
+            $issue->resolve($at);
         }
     }
 

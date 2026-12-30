@@ -93,6 +93,12 @@ class Issue
     #[ORM\Column(type: Types::SMALLINT, options: ['default' => 0])]
     private int $alertUnconfirmed = 0;
 
+    /**
+     * Set only while the issue is resolved in the next release: the id of the newest ProjectRelease known at that moment, 0 when there was none.
+     */
+    #[ORM\Column(nullable: true)]
+    private ?int $resolvedAfterRelease = null;
+
     public function __construct(Project $project, string $fingerprint, string $title, ?string $culprit, Level $level, \DateTimeImmutable $seenAt, ?\DateTimeImmutable $receivedAt = null, ?string $eventId = null)
     {
         $this->project = $project;
@@ -171,6 +177,11 @@ class Issue
         return $this->regressedAt;
     }
 
+    public function isResolvedInNextRelease(): bool
+    {
+        return IssueStatus::Resolved === $this->status && null !== $this->resolvedAfterRelease;
+    }
+
     public function getFirstReceivedAt(): \DateTimeImmutable
     {
         return $this->firstReceivedAt;
@@ -187,7 +198,7 @@ class Issue
         $this->alertUnconfirmed = 0;
     }
 
-    public function recordEvent(string $title, ?string $culprit, Level $level, ?string $release, \DateTimeImmutable $seenAt, ?\DateTimeImmutable $receivedAt = null, ?string $eventId = null): bool
+    public function recordEvent(string $title, ?string $culprit, Level $level, ?string $release, \DateTimeImmutable $seenAt, ?\DateTimeImmutable $receivedAt = null, ?string $eventId = null, ?int $releaseId = null): bool
     {
         $receivedAt ??= $seenAt;
         $this->title = $title;
@@ -204,32 +215,54 @@ class Issue
             $this->lastRelease = $release;
         }
 
-        if (IssueStatus::Resolved === $this->status && !$this->isFromBeforeResolving($seenAt, $receivedAt)) {
-            $this->status = IssueStatus::Unresolved;
-            $this->regressedAt = $receivedAt;
-            $this->pendingEventId = $eventId;
-            $this->alertUnconfirmed = 0;
-
-            return true;
+        if (IssueStatus::Resolved !== $this->status || !$this->isRegression($seenAt, $receivedAt, $releaseId)) {
+            return false;
         }
 
-        return false;
+        $this->reopen();
+        $this->regressedAt = $receivedAt;
+        $this->pendingEventId = $eventId;
+        $this->alertUnconfirmed = 0;
+
+        return true;
     }
 
     public function resolve(\DateTimeImmutable $at): void
     {
         $this->status = IssueStatus::Resolved;
         $this->resolvedAt = $at;
+        $this->resolvedAfterRelease = null;
+    }
+
+    public function resolveInNextRelease(int $latestReleaseId, \DateTimeImmutable $at): void
+    {
+        $this->status = IssueStatus::Resolved;
+        $this->resolvedAt = $at;
+        $this->resolvedAfterRelease = $latestReleaseId;
     }
 
     public function ignore(): void
     {
         $this->status = IssueStatus::Ignored;
+        $this->resolvedAfterRelease = null;
     }
 
     public function reopen(): void
     {
         $this->status = IssueStatus::Unresolved;
+        $this->resolvedAfterRelease = null;
+    }
+
+    /**
+     * Resolved in the next release, an event with a release is judged by the release alone. Everything else is judged by time.
+     */
+    private function isRegression(\DateTimeImmutable $seenAt, \DateTimeImmutable $receivedAt, ?int $releaseId): bool
+    {
+        if (null !== $releaseId && null !== $this->resolvedAfterRelease) {
+            return $releaseId > $this->resolvedAfterRelease;
+        }
+
+        return !$this->isFromBeforeResolving($seenAt, $receivedAt);
     }
 
     /**

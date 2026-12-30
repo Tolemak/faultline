@@ -20,6 +20,7 @@ use App\Query\ProjectOverviewQuery;
 use App\Repository\EventRepository;
 use App\Repository\IssueDailyCountRepository;
 use App\Repository\IssueRepository;
+use App\Repository\ProjectReleaseRepository;
 use App\Repository\ProjectRepository;
 use App\Tests\Support\AdminFixtures;
 use App\Tests\Support\EventSeeder;
@@ -28,6 +29,7 @@ use App\Tests\Support\ProjectFixtures;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\TestWith;
+use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\Clock\MockClock;
@@ -247,7 +249,7 @@ final class DailyEventLimitTest extends WebTestCase
     {
         $container = self::getContainer();
 
-        return new EventRecorder($container->get(EntityManagerInterface::class), $issues, $container->get(EventRepository::class), $container->get(IssueDailyCountRepository::class), 2);
+        return new EventRecorder($container->get(EntityManagerInterface::class), $issues, $container->get(EventRepository::class), $container->get(IssueDailyCountRepository::class), $container->get(ProjectReleaseRepository::class), new NullLogger(), 2);
     }
 
     private function record(EventRecorder $recorder, string $eventId, string $receivedAt): ?RecordedEvent

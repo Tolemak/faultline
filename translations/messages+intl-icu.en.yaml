@@ -72,6 +72,7 @@ issues:
 status:
     unresolved: Unresolved
     resolved: Resolved
+    resolved_next_release: Resolved in the next release
     ignored: Ignored
     all: All
 level:
@@ -113,6 +114,7 @@ pager:
     position: 'Page {page} of {pages}'
 issue:
     resolve: Resolve
+    resolve_next_release: Resolve in the next release
     ignore: Ignore
     reopen: Reopen
     first_seen: First seen

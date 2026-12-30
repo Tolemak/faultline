@@ -11,7 +11,9 @@ use App\Notification\IssueChange;
 use App\Repository\EventRepository;
 use App\Repository\IssueDailyCountRepository;
 use App\Repository\IssueRepository;
+use App\Repository\ProjectReleaseRepository;
 use Doctrine\ORM\EntityManagerInterface;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
 final readonly class EventRecorder
@@ -21,6 +23,8 @@ final readonly class EventRecorder
         private IssueRepository $issues,
         private EventRepository $events,
         private IssueDailyCountRepository $dailyCounts,
+        private ProjectReleaseRepository $releases,
+        private LoggerInterface $logger,
         #[Autowire(env: 'int:ISSUE_DAILY_EVENT_LIMIT')]
         private int $dailyLimit,
     ) {
@@ -41,6 +45,7 @@ final readonly class EventRecorder
                 return $this->withPendingAlert($recorded);
             }
 
+            $releaseId = $this->registerRelease($project, $event->release);
             $issue = $this->issues->findOneByFingerprint($project, $fingerprint);
             $change = null;
             if (null === $issue) {
@@ -55,7 +60,7 @@ final readonly class EventRecorder
                 }
             }
 
-            if ($issue->recordEvent($summary->title, $summary->culprit, $event->level, $event->release, $event->occurredAt, $receivedAt, $event->eventId)) {
+            if ($issue->recordEvent($summary->title, $summary->culprit, $event->level, $event->release, $event->occurredAt, $receivedAt, $event->eventId, $releaseId)) {
                 $change = IssueChange::Regression;
             }
 
@@ -101,5 +106,19 @@ final readonly class EventRecorder
         return null === $issue->getPendingEventId()
             && null === $issue->getLastNotifiedAt()
             && $event === $this->events->findOneBy(['issue' => $issue], ['id' => 'ASC']);
+    }
+
+    private function registerRelease(Project $project, ?string $release): ?int
+    {
+        if (null === $release) {
+            return null;
+        }
+
+        $id = $this->releases->register($project, $release);
+        if (null === $id) {
+            $this->logger->warning('Project {project_id} has reached the limit of {limit} releases, a new release was not stored', ['project_id' => $project->getId(), 'limit' => ProjectReleaseRepository::MAX_PER_PROJECT]);
+        }
+
+        return $id;
     }
 }
