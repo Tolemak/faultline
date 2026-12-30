@@ -54,32 +54,25 @@ final readonly class EventRecorder
     }
 
     /**
-     * Moves an issue stored under the previous fingerprint to the current one. When both exist, the newer issue goes on
-     * and the older one keeps its events. A second worker that moves another issue hits the unique index and is retried.
+     * An issue stored under the previous fingerprint always gets the event, so a resolved one reopens. It moves to the
+     * current fingerprint only when no other issue has it. When another worker has moved the issue first, the event goes
+     * to the issue with the current fingerprint. Two workers that move different issues to the same fingerprint hit the
+     * unique index and the second one is retried.
      */
     private function findIssue(Project $project, string $fingerprint, string $previousFingerprint): ?Issue
     {
+        $previous = $previousFingerprint === $fingerprint ? null : $this->issues->findOneByFingerprint($project, $previousFingerprint);
         $current = $this->issues->findOneByFingerprint($project, $fingerprint);
-        if ($previousFingerprint === $fingerprint) {
-            return $current;
-        }
-
-        $previous = $this->issues->findOneByFingerprint($project, $previousFingerprint);
         if (null === $previous) {
             return $current;
         }
-
         if (null !== $current) {
-            if ($current->getId() > $previous->getId()) {
-                return $current;
-            }
-            $current->changeFingerprint(hash('sha256', 'replaced:'.$current->getId()));
-            $this->entityManager->flush();
+            return $previous;
         }
 
-        $previous->changeFingerprint($fingerprint);
-        $this->entityManager->flush();
+        $moved = $this->issues->moveFingerprint($previous, $previousFingerprint, $fingerprint);
+        $this->entityManager->refresh($previous);
 
-        return $previous;
+        return $moved ? $previous : $this->issues->findOneByFingerprint($project, $fingerprint);
     }
 }

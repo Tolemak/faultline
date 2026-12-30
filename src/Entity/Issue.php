@@ -86,11 +86,6 @@ class Issue
         return $this->fingerprint;
     }
 
-    public function changeFingerprint(string $fingerprint): void
-    {
-        $this->fingerprint = $fingerprint;
-    }
-
     public function getTitle(): string
     {
         return $this->title;

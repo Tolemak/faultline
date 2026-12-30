@@ -13,13 +13,19 @@ use App\Enum\Level;
 use App\Message\ProcessEvent;
 use App\Notification\IssueChange;
 use App\Notification\IssueNotifierInterface;
+use App\Processing\EventRecorder;
 use App\Processing\Grouper;
+use App\Processing\IssueSummary;
 use App\Processing\ProcessEventHandler;
 use App\Processing\Scrubber;
+use App\Repository\EventRepository;
+use App\Repository\IssueDailyCountRepository;
+use App\Repository\IssueRepository;
 use App\Tests\Support\NotifierSpy;
 use App\Tests\Support\ProjectFixtures;
 use App\Tests\Unit\Processing\EventFactory;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\Persistence\ManagerRegistry;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 
@@ -191,34 +197,117 @@ final class ProcessEventHandlerTest extends KernelTestCase
         self::assertSame(IssueChange::Regression, $this->notifier->calls[0][1]);
     }
 
-    /**
-     * @param list<string> $builds
-     */
     #[DataProvider('buildOrders')]
-    public function testTheNewestOfTwoOldIssuesGoesOn(array $builds): void
+    public function testTheFirstOfTwoOldIssuesWithAnEventMoves(string $first, string $second): void
     {
-        $older = $this->oldIssue('3f9a1c2b');
-        $newer = $this->oldIssue('9c1d4e5f');
+        $issues = ['3f9a1c2b' => $this->oldIssue('3f9a1c2b'), '9c1d4e5f' => $this->oldIssue('9c1d4e5f')];
+        $secondFingerprint = $issues[$second]->getFingerprint();
 
-        foreach ($builds as $index => $build) {
+        foreach ([$first, $second, $first, '5e6f7a8b'] as $index => $build) {
             $this->process(\sprintf('a%031d', $index), $this->builtPayload($build));
         }
 
         self::assertCount(2, $this->issues());
-        self::assertSame($this->fingerprint('3f9a1c2b'), $newer->getFingerprint());
-        self::assertNotSame($newer->getFingerprint(), $older->getFingerprint());
-        self::assertSame(\count($builds), $older->getEventCount() + $newer->getEventCount());
-        self::assertGreaterThan(0, $newer->getEventCount());
+        self::assertSame($this->fingerprint($first), $issues[$first]->getFingerprint());
+        self::assertSame($secondFingerprint, $issues[$second]->getFingerprint());
+        self::assertSame(3, $issues[$first]->getEventCount());
+        self::assertSame(1, $issues[$second]->getEventCount());
         self::assertSame([], $this->notifier->calls);
     }
 
+    #[DataProvider('buildOrders')]
+    public function testAResolvedOldIssueRegressesAfterAnotherOneHasMoved(string $moved, string $resolved): void
+    {
+        $issues = ['3f9a1c2b' => $this->oldIssue('3f9a1c2b'), '9c1d4e5f' => $this->oldIssue('9c1d4e5f')];
+        $issues[$resolved]->resolve();
+        $this->entityManager->flush();
+
+        $this->process('a0000000000000000000000000000001', $this->builtPayload($moved));
+        $this->process('a0000000000000000000000000000002', $this->builtPayload($resolved));
+
+        self::assertSame(IssueStatus::Unresolved, $issues[$resolved]->getStatus());
+        self::assertSame([[$issues[$resolved], IssueChange::Regression]], $this->notifier->calls);
+    }
+
+    #[DataProvider('buildOrders')]
+    public function testAMovedIssueRegressesAfterAnEventOfAnotherOldIssue(string $moved, string $other): void
+    {
+        $issues = ['3f9a1c2b' => $this->oldIssue('3f9a1c2b'), '9c1d4e5f' => $this->oldIssue('9c1d4e5f')];
+        $this->process('a0000000000000000000000000000001', $this->builtPayload($moved));
+        $issues[$moved]->resolve();
+        $this->entityManager->flush();
+
+        $this->process('a0000000000000000000000000000002', $this->builtPayload($other));
+        $this->process('a0000000000000000000000000000003', $this->builtPayload($moved));
+
+        self::assertSame(IssueStatus::Unresolved, $issues[$moved]->getStatus());
+        self::assertSame([[$issues[$moved], IssueChange::Regression]], $this->notifier->calls);
+    }
+
     /**
-     * @return iterable<string, array{list<string>}>
+     * @return iterable<string, array{string, string}>
      */
     public static function buildOrders(): iterable
     {
-        yield 'newer build first' => [['9c1d4e5f', '3f9a1c2b', '9c1d4e5f']];
-        yield 'older build first' => [['3f9a1c2b', '9c1d4e5f', '3f9a1c2b']];
+        yield 'newer build first' => ['9c1d4e5f', '3f9a1c2b'];
+        yield 'older build first' => ['3f9a1c2b', '9c1d4e5f'];
+    }
+
+    public function testAnOldIssueIsNotFoundFromAnotherAddress(): void
+    {
+        $old = $this->oldIssue('3f9a1c2b');
+
+        $this->process('a0000000000000000000000000000001', $this->builtPayload('3f9a1c2b', 'https://cdn.example.com'));
+
+        self::assertCount(2, $this->issues());
+        self::assertSame(0, $old->getEventCount());
+        self::assertSame(IssueChange::New, $this->notifier->calls[0][1] ?? null);
+    }
+
+    public function testKeepsTheMoveOfAFasterWorker(): void
+    {
+        $grouper = new Grouper();
+        $frames = [['filename' => '/assets/app-3f9a1c2b.js', 'function' => 't', 'in_app' => true]];
+        $winner = EventFactory::normalized(EventFactory::exception('TypeError', 'Cannot read id', $frames));
+        $loser = EventFactory::normalized(EventFactory::exception('TypeError', 'Cannot read name', $frames));
+        $oldFingerprint = $grouper->previousFingerprint($winner);
+        self::assertSame($oldFingerprint, $grouper->previousFingerprint($loser));
+        self::assertNotSame($grouper->fingerprint($winner), $grouper->fingerprint($loser));
+
+        $old = new Issue($this->project, $oldFingerprint, 'TypeError: Cannot read id', null, Level::Error, new \DateTimeImmutable('2026-09-20 10:00'));
+        $this->entityManager->persist($old);
+        $this->entityManager->flush();
+
+        $registry = self::getContainer()->get(ManagerRegistry::class);
+        $issues = new class($registry, $oldFingerprint, $grouper->fingerprint($winner)) extends IssueRepository {
+            public function __construct(ManagerRegistry $registry, private readonly string $from, private readonly string $to)
+            {
+                parent::__construct($registry);
+            }
+
+            public function findOneByFingerprint(Project $project, string $fingerprint): ?Issue
+            {
+                $issue = parent::findOneByFingerprint($project, $fingerprint);
+                if ($fingerprint === $this->from) {
+                    $this->getEntityManager()->getConnection()->executeStatement(
+                        'UPDATE issue SET fingerprint = :to WHERE fingerprint = :from',
+                        ['to' => $this->to, 'from' => $this->from],
+                    );
+                }
+
+                return $issue;
+            }
+        };
+        $recorder = new EventRecorder($this->entityManager, $issues, new EventRepository($registry), new IssueDailyCountRepository($registry));
+
+        $recorded = $recorder->record($this->project, $loser, $grouper->fingerprint($loser), IssueSummary::of($loser), new \DateTimeImmutable('2026-09-27 10:00'), $oldFingerprint);
+
+        self::assertNotNull($recorded);
+        self::assertSame(IssueChange::New, $recorded->change);
+        self::assertSame($grouper->fingerprint($loser), $recorded->issue->getFingerprint());
+        $this->entityManager->refresh($old);
+        self::assertSame($grouper->fingerprint($winner), $old->getFingerprint());
+        self::assertSame(0, $old->getEventCount());
     }
 
     public function testUsesAnIssueThatAnotherWorkerHasMoved(): void
@@ -282,10 +371,10 @@ final class ProcessEventHandlerTest extends KernelTestCase
     /**
      * @return array<string, mixed>
      */
-    private function builtPayload(string $hash): array
+    private function builtPayload(string $hash, string $host = 'https://shop.example.com'): array
     {
         return EventFactory::exception('TypeError', 'Cannot read id', [
-            ['filename' => 'https://shop.example.com/assets/app-'.$hash.'.js', 'function' => 'submitCheckout', 'in_app' => true],
+            ['filename' => $host.'/assets/app-'.$hash.'.js', 'function' => 'submitCheckout', 'in_app' => true],
         ]);
     }
 

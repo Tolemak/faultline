@@ -35,6 +35,9 @@ final class BuiltAssetTest extends TestCase
         yield 'webpack, only a hash' => ['/js/8f3e1a2b3c4d5e6f7a8b.js', '/js/<hash>.js'];
         yield 'Rollup, base64' => ['dist/entry-CqW3_zK1.mjs', 'dist/entry-<hash>.mjs'];
         yield 'Rollup, hex' => ['dist/entry-3f9a1c2b.cjs', 'dist/entry-<hash>.cjs'];
+        yield 'upper-case hex, 8 characters' => ['/assets/app-AB12CD34.js', '/assets/app-<hash>.js'];
+        yield 'upper-case hex, 4 characters' => ['chunk.8F3E.min.js', 'chunk.<hash>.min.js'];
+        yield 'upper-case hex, only a hash' => ['/js/8F3E1A2B3C4D5E6F7A8B.js', '/js/<hash>.js'];
         yield 'Rollup, base36' => ['dist/entry-k3j9x2ab.js', 'dist/entry-<hash>.js'];
         yield 'esbuild' => ['/chunk-7P6ASYW6.js', '/chunk-<hash>.js'];
         yield 'AssetMapper' => ['/assets/app-S6wRaKb.js', '/assets/app-<hash>.js'];
@@ -55,7 +58,7 @@ final class BuiltAssetTest extends TestCase
         foreach ([
             '', 'app.js', 'app.min.js', 'app-settings.js', 'user-dashboard.js', 'jquery-3.7.1.js', 'jquery-3.7.1.min.js',
             'polyfills-es2015.js', 'app-v1-beta2.js', 'noble-ed25519.js', 'report-20240115.js', 'banner-1024x768.js',
-            'admin-UserList.js', 'admin-Settings.js', 'admin-MyModule.js', 'page-facade.js', 'UserList.js', 'BkD2x9Qe.js', 'a1b2.js',
+            'admin-UserList.js', 'admin-Settings.js', 'admin-MyModule.js', 'page-facade.js', 'page-FACADE.js', 'noble-ED25519.js', 'A1B2.js', 'UserList.js', 'BkD2x9Qe.js', 'a1b2.js',
             'src/Order-3f9a1c2b.php', 'App\Order\Checkout', 'node:internal/process/task_queues', '<anonymous>',
         ] as $file) {
             yield "file: $file" => [$file];

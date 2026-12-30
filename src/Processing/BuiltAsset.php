@@ -58,7 +58,7 @@ final class BuiltAsset
     }
 
     /**
-     * Finds the hash at the end of a file name: 7 or 8 base64url, base32 or base36 characters, or 4 to 64 hex ones.
+     * Finds the hash at the end of a file name: 7 or 8 base64url, base32 or base36 characters, or 4 to 64 hex ones in one letter case.
      */
     private static function hash(string $stem): ?string
     {
@@ -66,7 +66,7 @@ final class BuiltAsset
             return $match[1];
         }
 
-        if (1 === preg_match('~(?:^|[.-])([0-9a-f]{4,64})$~D', $stem, $match) && self::isHex($match[1], $match[1] === $stem)) {
+        if (1 === preg_match('~(?:^|[.-])([0-9a-f]{4,64}|[0-9A-F]{4,64})$~D', $stem, $match) && self::isHex(strtolower($match[1]), $match[1] === $stem)) {
             return $match[1];
         }
 

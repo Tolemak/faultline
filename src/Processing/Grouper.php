@@ -90,9 +90,7 @@ final class Grouper
 
                 $function = BuiltAsset::readableFunction(self::text($frame['function'] ?? null));
                 $needsValue = '' === $function;
-                if (!$needsValue) {
-                    $parts[] = 'frame:'.$builtFile.'|'.$function;
-                }
+                $parts[] = 'frame:'.$builtFile.'|'.$function;
             }
             if ($needsValue && null !== $exception['value']) {
                 $parts[] = 'value:'.self::normalizeMessage($exception['value']);

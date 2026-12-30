@@ -27,6 +27,25 @@ class IssueRepository extends ServiceEntityRepository
         return $this->findOneBy(['project' => $project, 'fingerprint' => $fingerprint]);
     }
 
+    /**
+     * Returns false when the stored issue no longer has the expected fingerprint. A managed issue has to be refreshed.
+     */
+    public function moveFingerprint(Issue $issue, string $from, string $to): bool
+    {
+        $moved = $this->createQueryBuilder('i')
+            ->update()
+            ->set('i.fingerprint', ':to')
+            ->where('i = :issue')
+            ->andWhere('i.fingerprint = :from')
+            ->setParameter('to', $to)
+            ->setParameter('from', $from)
+            ->setParameter('issue', $issue)
+            ->getQuery()
+            ->execute();
+
+        return 1 === $moved;
+    }
+
     public function incrementEventCount(Issue $issue): void
     {
         $this->getEntityManager()->getConnection()->executeStatement(

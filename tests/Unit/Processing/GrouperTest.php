@@ -70,7 +70,7 @@ final class GrouperTest extends TestCase
             ['filename' => 'https://cdn.example.com/assets/index-D_x-9aBc.js', 'function' => 'n.submitCheckout', 'lineno' => 3, 'colno' => 7, 'in_app' => true],
         ]));
 
-        self::assertSame(['type:TypeError', 'frame:/assets/index-<hash>.js|submitCheckout'], $grouper->parts($first));
+        self::assertSame(['type:TypeError', 'frame:/assets/vendor-<hash>.js|', 'frame:/assets/index-<hash>.js|submitCheckout'], $grouper->parts($first));
         self::assertSame($grouper->fingerprint($first), $grouper->fingerprint($second));
         self::assertNotSame($grouper->previousFingerprint($first), $grouper->previousFingerprint($second));
         self::assertSame('https://shop.example.com/assets/index-BkD2x9Qe.js', $first->exceptions[0]['frames'][1]['filename']);
@@ -83,11 +83,22 @@ final class GrouperTest extends TestCase
         $named = ['filename' => '/assets/index-BkD2x9Qe.js', 'function' => 'submitCheckout'];
         $native = ['filename' => '<anonymous>', 'function' => 'JSON.parse'];
 
-        self::assertSame(['type:Error', 'value:Order <num> failed'], $grouper->parts(EventFactory::normalized(EventFactory::exception('Error', 'Order 12 failed', [$minified]))));
+        self::assertSame(['type:Error', 'frame:/assets/index-<hash>.js|', 'value:Order <num> failed'], $grouper->parts(EventFactory::normalized(EventFactory::exception('Error', 'Order 12 failed', [$minified]))));
         self::assertSame(
-            ['type:Error', 'frame:/assets/index-<hash>.js|submitCheckout', 'frame:<anonymous>|JSON.parse', 'value:Order <num> failed'],
+            ['type:Error', 'frame:/assets/index-<hash>.js|submitCheckout', 'frame:/assets/index-<hash>.js|', 'frame:<anonymous>|JSON.parse', 'value:Order <num> failed'],
             $grouper->parts(EventFactory::normalized(EventFactory::exception('Error', 'Order 12 failed', [$named, $minified, $native]))),
         );
+    }
+
+    public function testKeepsMinifiedFunctionsInDifferentBuiltFilesApart(): void
+    {
+        $grouper = new Grouper();
+        $fingerprint = static fn (string $file, string $function): string => $grouper->fingerprint(
+            EventFactory::normalized(EventFactory::exception('TypeError', 'x is undefined', [['filename' => $file, 'function' => $function]])),
+        );
+
+        self::assertNotSame($fingerprint('checkout-3f9a1c2b.js', 't'), $fingerprint('profile-9c1d4e5f.js', 't'));
+        self::assertSame($fingerprint('checkout-3f9a1c2b.js', 't'), $fingerprint('checkout-9c1d4e5f.js', 'n'));
     }
 
     public function testKeepsOrdinaryFramesApart(): void
