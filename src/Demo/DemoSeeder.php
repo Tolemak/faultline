@@ -31,7 +31,8 @@ use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 /**
  * @phpstan-type Frame array{0: string, 1: string, 2: int, 3: bool, 4?: string}
  * @phpstan-type IssueSpec array{type?: string, value: string, level: string, perDay: int, status?: 'resolved'|'ignored'|'regressed', frames?: list<Frame>}
- * @phpstan-type ProjectSpec array{name: string, platform: string, releases: list<string>, tags: array<string, list<string>>, url?: string, issues: list<IssueSpec>}
+ * @phpstan-type BreadcrumbSpec array{secondsBefore: float, category: string, level: string, message?: string, data?: array<string, int|string>}
+ * @phpstan-type ProjectSpec array{name: string, platform: string, releases: list<string>, tags: array<string, list<string>>, url?: string, breadcrumbs: list<BreadcrumbSpec>, issues: list<IssueSpec>}
  */
 final readonly class DemoSeeder
 {
@@ -200,6 +201,13 @@ final readonly class DemoSeeder
             'release' => $releases[$releaseIndex],
             'tags' => $tags,
             'user' => ['id' => 'user-'.$random->getInt(1, 400)],
+            'breadcrumbs' => ['values' => array_map(static fn (array $breadcrumb): array => [
+                'timestamp' => $at->getTimestamp() - $breadcrumb['secondsBefore'],
+                'category' => $breadcrumb['category'],
+                'level' => $breadcrumb['level'],
+                'message' => $breadcrumb['message'] ?? null,
+                'data' => $breadcrumb['data'] ?? [],
+            ], $project['breadcrumbs'])],
         ];
 
         if (isset($project['url'])) {
@@ -237,6 +245,12 @@ final readonly class DemoSeeder
                 'releases' => ['shop-api@2.13.0', 'shop-api@2.14.0', 'shop-api@2.14.1'],
                 'tags' => ['server_name' => ['api-1', 'api-2'], 'php' => ['8.4.12']],
                 'url' => 'https://shop.example.test/api/orders',
+                'breadcrumbs' => [
+                    ['secondsBefore' => 0.412, 'category' => 'router', 'level' => 'info', 'message' => 'Matched route "api_orders"'],
+                    ['secondsBefore' => 0.387, 'category' => 'db.query', 'level' => 'debug', 'message' => 'SELECT id, total FROM cart WHERE customer_id = ?', 'data' => ['duration_ms' => 4]],
+                    ['secondsBefore' => 0.254, 'category' => 'http', 'level' => 'info', 'data' => ['method' => 'GET', 'url' => 'https://stock.example.test/v1/items?warehouse=2', 'status_code' => 200]],
+                    ['secondsBefore' => 0.031, 'category' => 'cache', 'level' => 'warning', 'message' => 'Cache miss for price list'],
+                ],
                 'issues' => [
                     ['type' => 'Doctrine\DBAL\Exception\UniqueConstraintViolationException', 'value' => 'Duplicate key value violates unique constraint "order_number_unique"', 'level' => 'error', 'perDay' => 6, 'frames' => [
                         ['vendor/symfony/http-kernel/HttpKernel.php', 'handleRaw', 183, false],
@@ -264,6 +278,12 @@ final readonly class DemoSeeder
                 'releases' => ['storefront@5.7.2', 'storefront@5.8.0'],
                 'tags' => ['browser' => ['Chrome 141', 'Firefox 143', 'Safari 26', 'Edge 141'], 'os' => ['Windows 11', 'macOS 26', 'Android 16', 'iOS 26']],
                 'url' => 'https://shop.example.test/products',
+                'breadcrumbs' => [
+                    ['secondsBefore' => 12.84, 'category' => 'navigation', 'level' => 'info', 'data' => ['from' => '/', 'to' => '/products?page=2']],
+                    ['secondsBefore' => 11.902, 'category' => 'fetch', 'level' => 'info', 'data' => ['method' => 'GET', 'url' => '/api/products?page=2', 'status_code' => 200]],
+                    ['secondsBefore' => 3.275, 'category' => 'ui.click', 'level' => 'info', 'message' => 'main > ul.products > li.product > button.add-to-cart'],
+                    ['secondsBefore' => 0.118, 'category' => 'console', 'level' => 'warning', 'message' => 'Image lazy loading is not supported'],
+                ],
                 'issues' => [
                     ['type' => 'TypeError', 'value' => "Cannot read properties of undefined (reading 'price')", 'level' => 'error', 'perDay' => 12, 'frames' => [
                         ['assets/vendor/react-dom.js', 'renderWithHooks', 11021, false],
@@ -287,6 +307,11 @@ final readonly class DemoSeeder
                 'platform' => 'python',
                 'releases' => ['billing@1.4.0', 'billing@1.5.0'],
                 'tags' => ['server_name' => ['worker-1'], 'runtime' => ['CPython 3.13.7']],
+                'breadcrumbs' => [
+                    ['secondsBefore' => 6.51, 'category' => 'billing.tasks', 'level' => 'info', 'message' => 'Monthly run started', 'data' => ['customers' => 128]],
+                    ['secondsBefore' => 2.043, 'category' => 'httplib', 'level' => 'info', 'data' => ['method' => 'GET', 'url' => 'https://rates.example.test/latest?base=EUR', 'status_code' => 503]],
+                    ['secondsBefore' => 1.02, 'category' => 'billing.fx', 'level' => 'warning', 'message' => 'Using exchange rates from the previous day'],
+                ],
                 'issues' => [
                     ['type' => 'KeyError', 'value' => "'vat_rate'", 'level' => 'error', 'perDay' => 3, 'status' => 'regressed', 'frames' => [
                         ['billing/tasks.py', 'run_monthly', 41, true, 'invoice = build_invoice(customer, period)'],

@@ -362,6 +362,18 @@ textarea { font-family: var(--font-mono); resize: vertical; }
 .code li::marker { color: var(--ink-soft); }
 .code__current { background: var(--pen-soft); color: var(--ink) !important; }
 
+.trail { margin-top: 1.25rem; }
+.trail > summary { cursor: pointer; }
+.trail > summary h3 { display: inline; margin: 0; }
+.trail__list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.4rem; margin: 0.5rem 0 0; padding: 0; list-style: none; }
+.trail__item { padding: 0.4rem 0.6rem; border-left: 3px solid; background: var(--paper); font: 0.8rem/1.5 var(--font-mono); overflow-wrap: anywhere; }
+.trail__item > * { margin: 0; color: var(--ink); }
+.trail__meta { display: flex; flex-wrap: wrap; gap: 0 0.75rem; }
+.trail__time { min-width: 6rem; color: var(--ink-soft); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.trail__category { min-width: 0; font-weight: 600; }
+.trail__message { white-space: pre-wrap; }
+.trail__item > .trail__data { display: block; color: var(--ink-soft); }
+
 .request-line { font: 0.85rem var(--font-mono); overflow-wrap: anywhere; }
 .kv { width: 100%; border-collapse: collapse; font: 0.8rem var(--font-mono); table-layout: fixed; }
 .kv caption { text-align: left; padding-bottom: 0.3rem; color: var(--ink-soft); }

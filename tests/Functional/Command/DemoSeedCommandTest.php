@@ -8,6 +8,7 @@ use App\Demo\DemoMode;
 use App\Entity\Issue;
 use App\Entity\Project;
 use App\Enum\IssueStatus;
+use App\Repository\EventRepository;
 use App\Repository\IssueRepository;
 use App\Repository\MonitorRepository;
 use App\Repository\ProjectRepository;
@@ -60,6 +61,13 @@ final class DemoSeedCommandTest extends KernelTestCase
         self::assertContains(IssueStatus::Ignored, $statuses);
         self::assertNotEmpty(array_filter($issues, static fn (Issue $issue): bool => null !== $issue->getRegressedAt()));
         self::assertSame(3, $container->get(MonitorRepository::class)->count([]));
+        foreach ($issues as $issue) {
+            $event = $container->get(EventRepository::class)->findOneBy(['issue' => $issue]);
+            self::assertNotNull($event);
+            if ('cron' !== $event->getPlatform()) {
+                self::assertNotEmpty($event->getBreadcrumbs());
+            }
+        }
         self::assertMatchesRegularExpression('/Demo data ready: \d+ events\./', $tester->getDisplay());
     }
 

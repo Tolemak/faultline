@@ -131,6 +131,8 @@ issue:
     message: Komunikat
     no_frames: Brak stosu wywołań.
     hidden_frames: '{count, plural, one {# ramka biblioteki} few {# ramki bibliotek} other {# ramek bibliotek}}'
+    breadcrumbs: Okruszki
+    breadcrumb_offset: '{seconds, number, +0.000;-0.000} s'
     request: Żądanie
     headers: Nagłówki
     request_query_string: Parametry zapytania

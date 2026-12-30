@@ -95,6 +95,12 @@ class Event
     #[ORM\Column(type: Types::JSON, options: ['jsonb' => true])]
     private array $extra;
 
+    /**
+     * @var list<array<string, mixed>>
+     */
+    #[ORM\Column(type: Types::JSON, options: ['jsonb' => true, 'default' => '[]'])]
+    private array $breadcrumbs;
+
     public function __construct(Project $project, Issue $issue, NormalizedEvent $event, \DateTimeImmutable $receivedAt)
     {
         $this->project = $project;
@@ -114,6 +120,7 @@ class Event
         $this->request = $event->request;
         $this->user = $event->user;
         $this->extra = $event->extra;
+        $this->breadcrumbs = $event->breadcrumbs;
     }
 
     public function getId(): ?int
@@ -222,5 +229,13 @@ class Event
     public function getExtra(): array
     {
         return $this->extra;
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    public function getBreadcrumbs(): array
+    {
+        return $this->breadcrumbs;
     }
 }

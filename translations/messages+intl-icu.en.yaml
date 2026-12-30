@@ -131,6 +131,8 @@ issue:
     message: Message
     no_frames: No stack trace.
     hidden_frames: '{count, plural, one {# library frame} other {# library frames}}'
+    breadcrumbs: Breadcrumbs
+    breadcrumb_offset: '{seconds, number, +0.000;-0.000} s'
     request: Request
     headers: Headers
     request_query_string: Query string

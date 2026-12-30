@@ -95,6 +95,7 @@ final readonly class IncidentRecorder
             request: null,
             user: null,
             extra: [],
+            breadcrumbs: [],
             fingerprint: null,
         );
 

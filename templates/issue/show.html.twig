@@ -104,6 +104,8 @@
                 </div>
             {% endfor %}
 
+            {{ include('issue/_breadcrumbs.html.twig', {breadcrumbs: event.breadcrumbs}) }}
+
             {% if event.request %}
                 <h3>{{ 'issue.request'|trans }}</h3>
                 <p class="request-line"><strong>{{ event.request.method ?? 'GET' }}</strong> {{ event.request.url ?? '' }}</p>

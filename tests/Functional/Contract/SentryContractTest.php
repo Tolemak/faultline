@@ -133,6 +133,8 @@ final class SentryContractTest extends WebTestCase
         $event = $this->events()[0];
         self::assertSame('node', $event->getPlatform());
         self::assertSame(['region' => 'eu-central'], $event->getTags());
+        self::assertSame(['http'], array_column($event->getBreadcrumbs(), 'category'));
+        self::assertSame([['method' => 'GET', 'url' => 'https://payments.example.com/status', 'status_code' => 200]], array_column($event->getBreadcrumbs(), 'data'));
         $request = $event->getRequest() ?? [];
         self::assertSame('https://api.example.com/orders/17?session=[filtered]', $request['url'] ?? null);
         self::assertArrayNotHasKey('cookie', \is_array($request['headers'] ?? null) ? $request['headers'] : []);
@@ -153,6 +155,7 @@ final class SentryContractTest extends WebTestCase
         self::assertSame('Error: Checkout button handler failed', $issue->getTitle());
         self::assertSame('https://shop.example.com/assets/app-9c1d.js in submitCheckout', $issue->getCulprit());
         self::assertNull($this->events()[0]->getUser());
+        self::assertSame(['button#checkout'], array_column($this->events()[0]->getBreadcrumbs(), 'message'));
     }
 
     public function testPythonEnvelopeGzipped(): void

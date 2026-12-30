@@ -1,0 +1,22 @@
+{% if breadcrumbs is not empty %}
+    <details class="trail"{% if breadcrumbs|length <= 10 %} open{% endif %}>
+        <summary><h3>{{ 'issue.breadcrumbs'|trans }}</h3> <span class="muted">{{ breadcrumbs|length }}</span></summary>
+        <ol class="trail__list">
+            {% for breadcrumb in breadcrumbs %}
+                <li class="trail__item magnitude--{{ breadcrumb.level }}">
+                    <p class="trail__meta">
+                        {% if breadcrumb.timestamp is null %}
+                            <span class="trail__time">—</span>
+                        {% else %}
+                            <time class="trail__time" datetime="{{ breadcrumb.timestamp }}" title="{{ breadcrumb.timestamp }}">{{ 'issue.breadcrumb_offset'|trans({seconds: breadcrumb.offset}) }}</time>
+                        {% endif %}
+                        <span class="trail__level">{{ ('level.' ~ breadcrumb.level)|trans }}</span>
+                        <span class="trail__category">{{ breadcrumb.category ?? breadcrumb.type }}</span>
+                    </p>
+                    {% if breadcrumb.message is not null %}<p class="trail__message">{{ breadcrumb.message }}</p>{% endif %}
+                    {% if breadcrumb.data is not empty %}<code class="trail__data">{{ breadcrumb.data|json_encode(constant('JSON_UNESCAPED_SLASHES') b-or constant('JSON_UNESCAPED_UNICODE')) }}</code>{% endif %}
+                </li>
+            {% endfor %}
+        </ol>
+    </details>
+{% endif %}

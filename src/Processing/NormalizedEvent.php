@@ -6,6 +6,9 @@ namespace App\Processing;
 
 use App\Enum\Level;
 
+/**
+ * @phpstan-type Breadcrumb array{timestamp: ?string, offset: ?float, type: ?string, category: ?string, level: string, message: ?string, data: array<string, mixed>}
+ */
 final readonly class NormalizedEvent
 {
     /**
@@ -15,6 +18,7 @@ final readonly class NormalizedEvent
      * @param array<string, mixed>|null                                                                                                         $request
      * @param array<string, mixed>|null                                                                                                         $user
      * @param array<string, mixed>                                                                                                              $extra
+     * @param list<Breadcrumb>                                                                                                                  $breadcrumbs
      * @param list<string>|null                                                                                                                 $fingerprint
      */
     public function __construct(
@@ -33,6 +37,7 @@ final readonly class NormalizedEvent
         public ?array $request,
         public ?array $user,
         public array $extra,
+        public array $breadcrumbs,
         public ?array $fingerprint,
     ) {
     }
