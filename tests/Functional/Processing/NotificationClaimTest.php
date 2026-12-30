@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Tests\Functional\Processing;
 
 use App\Entity\Issue;
+use App\Enum\Level;
+use App\Ingest\EventId;
 use App\Message\RetryNotification;
 use App\Notification\IssueChange;
 use App\Notification\RetryNotificationHandler;
@@ -54,9 +56,52 @@ final class NotificationClaimTest extends KernelTestCase
         self::assertSame(1, $client->getRequestsCount());
 
         $this->clock->modify('+1 hour');
-        self::assertTrue($notifier->deliver($this->seenBySecondWorker, IssueChange::Regression));
+        self::assertTrue($notifier->deliver($this->regress(), IssueChange::Regression));
         self::assertSame(2, $client->getRequestsCount());
         self::assertEquals($this->clock->now(), $this->load()->getLastNotifiedAt());
+    }
+
+    public function testRedeliveryAfterTheLockExpiredDoesNotRepeatASentAlert(): void
+    {
+        $client = new MockHttpClient();
+        $retry = new RetryNotificationHandler($this->notifier($client), $this->issues);
+        $message = new RetryNotification($this->load()->getId() ?? 0, IssueChange::New);
+
+        $retry($message);
+        $this->clock->modify('+3660 seconds');
+        $this->load();
+        $retry($message);
+        self::assertSame(1, $client->getRequestsCount());
+
+        $this->regress();
+        $retry(new RetryNotification($message->issueId, IssueChange::Regression));
+        self::assertSame(2, $client->getRequestsCount());
+    }
+
+    public function testRedeliveryAfterACrashBeforeSendingStillAlerts(): void
+    {
+        $now = $this->clock->now();
+        self::assertTrue($this->issues->claimNotification($this->seenByFirstWorker, $now, $now->modify('-1 hour')));
+
+        $this->clock->modify('+3660 seconds');
+        $client = new MockHttpClient();
+        self::assertTrue($this->notifier($client)->deliver($this->load(), IssueChange::New));
+        self::assertSame(1, $client->getRequestsCount());
+    }
+
+    public function testAChangeRecordedDuringSendingStaysPending(): void
+    {
+        $regressed = null;
+        $client = new MockHttpClient(function () use (&$regressed): MockResponse {
+            $regressed = $this->regress()->getPendingEventId();
+
+            return new MockResponse('{"ok":true}');
+        });
+
+        self::assertTrue($this->notifier($client)->deliver($this->seenByFirstWorker, IssueChange::New));
+
+        self::assertNotNull($regressed);
+        self::assertSame($regressed, $this->load()->getPendingEventId());
     }
 
     public function testAnotherWorkerSkipsWhileTheFirstIsStillSending(): void
@@ -85,9 +130,9 @@ final class NotificationClaimTest extends KernelTestCase
 
         self::assertTrue($notifier->deliver($this->seenByFirstWorker, IssueChange::New));
         $this->clock->modify('+2 hours');
-        self::assertFalse($notifier->deliver($this->seenByFirstWorker, IssueChange::Regression));
+        self::assertFalse($notifier->deliver($this->regress(), IssueChange::Regression));
         self::assertNull($this->load()->getLastNotifiedAt());
-        self::assertTrue($notifier->deliver($this->seenByFirstWorker, IssueChange::Regression));
+        self::assertTrue($notifier->deliver($this->load(), IssueChange::Regression));
         self::assertSame(3, $client->getRequestsCount());
     }
 
@@ -121,6 +166,17 @@ final class NotificationClaimTest extends KernelTestCase
 
         $issue = $this->issues->findOneBy([]) ?? throw new \LogicException('Issue was not recorded.');
         $issue->getProject()->getName();
+
+        return $issue;
+    }
+
+    private function regress(): Issue
+    {
+        $issue = $this->load();
+        $now = $this->clock->now();
+        $issue->resolve($now);
+        $issue->recordEvent('Boom', null, Level::Error, null, $now, $now, EventId::generate());
+        self::getContainer()->get(EntityManagerInterface::class)->flush();
 
         return $issue;
     }

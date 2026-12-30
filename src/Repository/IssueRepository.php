@@ -37,13 +37,16 @@ class IssueRepository extends ServiceEntityRepository
         );
     }
 
+    /**
+     * An issue that was notified and has no pending event has nothing new to say, however long ago that was.
+     */
     public function claimNotification(Issue $issue, \DateTimeImmutable $at, \DateTimeImmutable $notSince): bool
     {
         $claimed = $this->createQueryBuilder('i')
             ->update()
             ->set('i.lastNotifiedAt', ':at')
             ->where('i = :issue')
-            ->andWhere('i.lastNotifiedAt IS NULL OR i.lastNotifiedAt <= :notSince')
+            ->andWhere('i.lastNotifiedAt IS NULL OR (i.lastNotifiedAt <= :notSince AND i.pendingEventId IS NOT NULL)')
             ->setParameter('at', $at, Types::DATETIME_IMMUTABLE)
             ->setParameter('notSince', $notSince, Types::DATETIME_IMMUTABLE)
             ->setParameter('issue', $issue)
@@ -51,6 +54,22 @@ class IssueRepository extends ServiceEntityRepository
             ->execute();
 
         return 1 === $claimed;
+    }
+
+    /**
+     * Compares the event, so that a change recorded while the alert was being sent stays pending.
+     */
+    public function confirmNotification(Issue $issue): void
+    {
+        $this->createQueryBuilder('i')
+            ->update()
+            ->set('i.pendingEventId', 'NULL')
+            ->where('i = :issue')
+            ->andWhere('i.pendingEventId = :event')
+            ->setParameter('event', $issue->getPendingEventId(), Types::STRING)
+            ->setParameter('issue', $issue)
+            ->getQuery()
+            ->execute();
     }
 
     public function releaseNotification(Issue $issue, \DateTimeImmutable $claimedAt): void

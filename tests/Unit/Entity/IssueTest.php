@@ -8,6 +8,7 @@ use App\Entity\Issue;
 use App\Entity\Project;
 use App\Enum\IssueStatus;
 use App\Enum\Level;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 final class IssueTest extends TestCase
@@ -37,18 +38,31 @@ final class IssueTest extends TestCase
         self::assertEquals(new \DateTimeImmutable('2026-09-03'), $issue->getRegressedAt());
     }
 
-    public function testEventsFromBeforeResolvingDoNotReopen(): void
+    #[TestWith(['09:54:59', '10:05:00'], 'older than the tolerance')]
+    #[TestWith(['10:01:00', '09:59:30'], 'received before, from a fast clock')]
+    public function testEventsFromBeforeResolvingDoNotReopen(string $seenAt, string $receivedAt): void
     {
         $issue = $this->issue();
         $issue->resolve(new \DateTimeImmutable('2026-09-03 10:00'));
 
-        self::assertFalse($issue->recordEvent('t', null, Level::Error, null, new \DateTimeImmutable('2026-09-03 09:59:59'), new \DateTimeImmutable('2026-09-03 10:05')));
+        self::assertFalse($issue->recordEvent('t', null, Level::Error, null, new \DateTimeImmutable('2026-09-03 '.$seenAt), new \DateTimeImmutable('2026-09-03 '.$receivedAt), 'e2'));
         self::assertSame(IssueStatus::Resolved, $issue->getStatus());
         self::assertNull($issue->getRegressedAt());
+        self::assertNull($issue->getPendingEventId());
+    }
 
-        self::assertTrue($issue->recordEvent('t', null, Level::Error, null, new \DateTimeImmutable('2026-09-03 10:00'), new \DateTimeImmutable('2026-09-05 10:00')));
+    #[TestWith(['09:59:30', '10:00:30'], 'from a slow clock')]
+    #[TestWith(['09:55:00', '10:05:00'], 'at the tolerance')]
+    #[TestWith(['10:00:00', '10:00:00'], 'in the same second')]
+    public function testEventsThatMayBeFromAfterResolvingReopen(string $seenAt, string $receivedAt): void
+    {
+        $issue = $this->issue();
+        $issue->resolve(new \DateTimeImmutable('2026-09-03 10:00'));
+
+        self::assertTrue($issue->recordEvent('t', null, Level::Error, null, new \DateTimeImmutable('2026-09-03 '.$seenAt), new \DateTimeImmutable('2026-09-03 '.$receivedAt), 'e2'));
         self::assertSame(IssueStatus::Unresolved, $issue->getStatus());
-        self::assertEquals(new \DateTimeImmutable('2026-09-05 10:00'), $issue->getRegressedAt());
+        self::assertEquals(new \DateTimeImmutable('2026-09-03 '.$receivedAt), $issue->getRegressedAt());
+        self::assertSame('e2', $issue->getPendingEventId());
     }
 
     public function testKeepsTheTimeOfReceiptNextToTheEventTime(): void

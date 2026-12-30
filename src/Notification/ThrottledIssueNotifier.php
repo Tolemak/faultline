@@ -33,6 +33,10 @@ final readonly class ThrottledIssueNotifier implements IssueNotifierInterface
         }
     }
 
+    /**
+     * The claim lets a message redelivered after a crash try again once INTERVAL_SECONDS pass, so redeliver_timeout must be longer.
+     * The confirmation makes the same message silent for good when the alert was already sent.
+     */
     public function deliver(Issue $issue, IssueChange $change): bool
     {
         if (!$this->inner->isEnabled()) {
@@ -51,6 +55,7 @@ final readonly class ThrottledIssueNotifier implements IssueNotifierInterface
             $sent = $this->inner->send($issue, $change);
         } finally {
             if ($sent) {
+                $this->issues->confirmNotification($issue);
                 $issue->markNotified($now);
             } else {
                 $this->issues->releaseNotification($issue, $now);

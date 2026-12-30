@@ -17,6 +17,7 @@ class Issue
 {
     public const int TITLE_LENGTH = 255;
     public const int CULPRIT_LENGTH = 255;
+    public const int CLOCK_TOLERANCE_SECONDS = 300;
 
     #[ORM\Id]
     #[ORM\GeneratedValue]
@@ -60,13 +61,19 @@ class Issue
     #[ORM\Column(nullable: true)]
     private ?\DateTimeImmutable $regressedAt = null;
 
-    #[ORM\Column(nullable: true)]
-    private ?\DateTimeImmutable $firstReceivedAt = null;
+    #[ORM\Column(options: ['default' => 'CURRENT_TIMESTAMP'])]
+    private \DateTimeImmutable $firstReceivedAt;
 
     #[ORM\Column(nullable: true)]
     private ?\DateTimeImmutable $resolvedAt = null;
 
-    public function __construct(Project $project, string $fingerprint, string $title, ?string $culprit, Level $level, \DateTimeImmutable $seenAt, ?\DateTimeImmutable $receivedAt = null)
+    /**
+     * The event that opened or reopened the issue, until its alert is sent.
+     */
+    #[ORM\Column(length: 32, nullable: true)]
+    private ?string $pendingEventId;
+
+    public function __construct(Project $project, string $fingerprint, string $title, ?string $culprit, Level $level, \DateTimeImmutable $seenAt, ?\DateTimeImmutable $receivedAt = null, ?string $eventId = null)
     {
         $this->project = $project;
         $this->fingerprint = $fingerprint;
@@ -76,6 +83,7 @@ class Issue
         $this->firstSeen = $seenAt;
         $this->lastSeen = $seenAt;
         $this->firstReceivedAt = $receivedAt ?? $seenAt;
+        $this->pendingEventId = $eventId;
     }
 
     public function getId(): ?int
@@ -143,18 +151,25 @@ class Issue
         return $this->regressedAt;
     }
 
-    public function getFirstReceivedAt(): ?\DateTimeImmutable
+    public function getFirstReceivedAt(): \DateTimeImmutable
     {
         return $this->firstReceivedAt;
+    }
+
+    public function getPendingEventId(): ?string
+    {
+        return $this->pendingEventId;
     }
 
     public function markNotified(\DateTimeImmutable $at): void
     {
         $this->lastNotifiedAt = $at;
+        $this->pendingEventId = null;
     }
 
-    public function recordEvent(string $title, ?string $culprit, Level $level, ?string $release, \DateTimeImmutable $seenAt, ?\DateTimeImmutable $receivedAt = null): bool
+    public function recordEvent(string $title, ?string $culprit, Level $level, ?string $release, \DateTimeImmutable $seenAt, ?\DateTimeImmutable $receivedAt = null, ?string $eventId = null): bool
     {
+        $receivedAt ??= $seenAt;
         $this->title = $title;
         $this->culprit = $culprit;
         $this->level = $level;
@@ -169,9 +184,10 @@ class Issue
             $this->lastRelease = $release;
         }
 
-        if (IssueStatus::Resolved === $this->status && $seenAt >= ($this->resolvedAt ?? $seenAt)) {
+        if (IssueStatus::Resolved === $this->status && !$this->isFromBeforeResolving($seenAt, $receivedAt)) {
             $this->status = IssueStatus::Unresolved;
-            $this->regressedAt = $receivedAt ?? $seenAt;
+            $this->regressedAt = $receivedAt;
+            $this->pendingEventId = $eventId;
 
             return true;
         }
@@ -193,5 +209,19 @@ class Issue
     public function reopen(): void
     {
         $this->status = IssueStatus::Unresolved;
+    }
+
+    /**
+     * The time of receipt comes from the same clock as Resolve, so it is exact. The event's time comes from the client, whose clock may be off,
+     * so it counts only beyond the tolerance: a false alert is better than a lost one.
+     */
+    private function isFromBeforeResolving(\DateTimeImmutable $seenAt, \DateTimeImmutable $receivedAt): bool
+    {
+        if (null === $this->resolvedAt) {
+            return false;
+        }
+
+        return $receivedAt < $this->resolvedAt
+            || $seenAt < $this->resolvedAt->modify(\sprintf('-%d seconds', self::CLOCK_TOLERANCE_SECONDS));
     }
 }

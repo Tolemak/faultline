@@ -59,6 +59,7 @@ final class ThrottledIssueNotifierTest extends TestCase
         $issues = $this->createMock(IssueRepository::class);
         $issues->expects(self::exactly(2))->method('claimNotification')->willReturn(true);
         $issues->expects(self::once())->method('releaseNotification');
+        $issues->expects(self::once())->method('confirmNotification');
         $bus = $this->createMock(MessageBusInterface::class);
         $bus->expects(self::once())->method('dispatch')
             ->with(new RetryNotification(0, IssueChange::New), [new DelayStamp(ThrottledIssueNotifier::RETRY_DELAY_MS)])

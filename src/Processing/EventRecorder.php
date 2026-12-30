@@ -24,27 +24,27 @@ final readonly class EventRecorder
     }
 
     /**
-     * Returns null for a duplicate, unless it is a redelivery of the message that opened or reopened the issue: its notification may not have been sent.
+     * Returns null for a duplicate, unless it is the event that opened or reopened the issue and its alert has not been sent yet.
      */
     public function record(Project $project, NormalizedEvent $event, string $fingerprint, IssueSummary $summary, \DateTimeImmutable $receivedAt): ?RecordedEvent
     {
         return $this->entityManager->wrapInTransaction(function () use ($project, $event, $fingerprint, $summary, $receivedAt): ?RecordedEvent {
             $recordedIssue = $this->events->findOneByEventId($project, $event->eventId)?->getIssue();
             if (null !== $recordedIssue) {
-                $change = self::changeReceivedAt($recordedIssue, $receivedAt);
-
-                return null === $change ? null : new RecordedEvent($recordedIssue, $change);
+                return $event->eventId === $recordedIssue->getPendingEventId()
+                    ? new RecordedEvent($recordedIssue, null === $recordedIssue->getRegressedAt() ? IssueChange::New : IssueChange::Regression)
+                    : null;
             }
 
             $issue = $this->issues->findOneByFingerprint($project, $fingerprint);
             $change = null;
             if (null === $issue) {
-                $issue = new Issue($project, $fingerprint, $summary->title, $summary->culprit, $event->level, $event->occurredAt, $receivedAt);
+                $issue = new Issue($project, $fingerprint, $summary->title, $summary->culprit, $event->level, $event->occurredAt, $receivedAt, $event->eventId);
                 $this->entityManager->persist($issue);
                 $change = IssueChange::New;
             }
 
-            if ($issue->recordEvent($summary->title, $summary->culprit, $event->level, $event->release, $event->occurredAt, $receivedAt)) {
+            if ($issue->recordEvent($summary->title, $summary->culprit, $event->level, $event->release, $event->occurredAt, $receivedAt, $event->eventId)) {
                 $change = IssueChange::Regression;
             }
 
@@ -57,14 +57,5 @@ final readonly class EventRecorder
 
             return new RecordedEvent($issue, $change);
         });
-    }
-
-    private static function changeReceivedAt(Issue $issue, \DateTimeImmutable $receivedAt): ?IssueChange
-    {
-        return match ($receivedAt->getTimestamp()) {
-            $issue->getRegressedAt()?->getTimestamp() => IssueChange::Regression,
-            $issue->getFirstReceivedAt()?->getTimestamp() => IssueChange::New,
-            default => null,
-        };
     }
 }

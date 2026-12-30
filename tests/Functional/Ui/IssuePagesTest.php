@@ -185,7 +185,7 @@ final class IssuePagesTest extends WebTestCase
         $this->client->submitForm('Resolve');
 
         $project = self::getContainer()->get(ProjectRepository::class)->findOneBySlug('shop') ?? throw new \LogicException('Project not found.');
-        self::seedEvent(self::getContainer(), $project, ['message' => 'Queue full', 'timestamp' => time() - 60]);
+        self::seedEvent(self::getContainer(), $project, ['message' => 'Queue full', 'timestamp' => time() - 600]);
         self::assertSame(IssueStatus::Resolved, $this->reload($issue)->getStatus());
     }
 

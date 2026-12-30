@@ -30,7 +30,7 @@ Contract tests run the official SDKs' serializers against the endpoints: `sentry
 - `IssueDailyCount`: issue, day, count. Feeds sparklines without scanning events.
 - `User`: single admin, created from the console.
 
-Ingest only validates, authenticates and dispatches. The worker normalizes, scrubs, groups, persists and notifies. Duplicate event ids are not stored again; a redelivered message that opened or reopened an issue only repeats its notification.
+Ingest only validates, authenticates and dispatches. The worker normalizes, scrubs, groups, persists and notifies. Duplicate event ids are not stored again; a redelivered message that opened or reopened an issue only sends its notification, if that has not been sent yet.
 
 ## Grouping
 
@@ -38,7 +38,7 @@ Ingest only validates, authenticates and dispatches. The worker normalizes, scru
 2. Exception chain: type + in-app frames (module/function or file/function, no line numbers). Falls back to all frames when none are in-app.
 3. Message template (`logentry.message`, else `message`) with numbers, uuids, hex and quoted strings replaced.
 
-SHA-256 of the parts → `Issue`. A new event on a resolved issue reopens it as a regression.
+SHA-256 of the parts → `Issue`. A new event on a resolved issue reopens it as a regression, unless it was received before Resolve or is dated more than 5 minutes before it.
 
 ## Scrubbing
 

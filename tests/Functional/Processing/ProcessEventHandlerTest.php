@@ -15,6 +15,7 @@ use App\Notification\IssueChange;
 use App\Notification\IssueNotifierInterface;
 use App\Processing\ProcessEventHandler;
 use App\Processing\Scrubber;
+use App\Repository\IssueRepository;
 use App\Tests\Support\NotifierSpy;
 use App\Tests\Support\ProjectFixtures;
 use Doctrine\ORM\EntityManagerInterface;
@@ -193,15 +194,34 @@ final class ProcessEventHandlerTest extends KernelTestCase
         self::assertSame(2, $this->issues()[0]->getEventCount());
     }
 
-    public function testOtherDuplicatesStaySilent(): void
+    public function testDuplicatesOfOtherEventsFromTheSameSecondStaySilent(): void
     {
         $this->process('a0000000000000000000000000000001', $this->exceptionPayload());
-        $this->process('a0000000000000000000000000000001', $this->exceptionPayload(), '2026-09-27 10:05');
-        $this->process('a0000000000000000000000000000002', $this->exceptionPayload(), '2026-09-27 10:10');
-        $this->process('a0000000000000000000000000000002', $this->exceptionPayload(), '2026-09-27 10:10');
+        $this->process('a0000000000000000000000000000002', $this->exceptionPayload());
+        $this->process('a0000000000000000000000000000002', $this->exceptionPayload());
+
+        self::assertSame([IssueChange::New], array_column($this->notifier->calls, 1));
+
+        $this->issues()[0]->resolve(new \DateTimeImmutable('2026-09-27 11:00'));
+        $this->entityManager->flush();
+        $this->process('a0000000000000000000000000000003', $this->exceptionPayload(), '2026-09-27 12:00');
+        $this->process('a0000000000000000000000000000004', $this->exceptionPayload(), '2026-09-27 12:00');
+        $this->process('a0000000000000000000000000000004', $this->exceptionPayload(), '2026-09-27 12:00');
+
+        self::assertSame([IssueChange::New, IssueChange::Regression], array_column($this->notifier->calls, 1));
+        self::assertSame(4, $this->issues()[0]->getEventCount());
+    }
+
+    public function testRedeliveryStaysSilentOnceTheAlertWasSent(): void
+    {
+        $this->process('a0000000000000000000000000000001', $this->exceptionPayload());
+        self::getContainer()->get(IssueRepository::class)->confirmNotification($this->issues()[0]);
+        $this->entityManager->clear();
+
+        $this->process('a0000000000000000000000000000001', $this->exceptionPayload());
 
         self::assertCount(1, $this->notifier->calls);
-        self::assertSame(2, $this->issues()[0]->getEventCount());
+        self::assertSame(1, $this->issues()[0]->getEventCount());
     }
 
     public function testSeparatesDifferentProblems(): void
