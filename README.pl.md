@@ -65,15 +65,15 @@ docker compose -f container/compose.yaml exec -T worker php bin/console faultlin
 | `faultline:user:create <login>` | Tworzy admina albo zmienia mu hasło |
 | `faultline:project:create <nazwa> [--origin=…] [--retention=30]` | Tworzy projekt i wypisuje DSN |
 | `faultline:project:rotate-key <slug>` | Wymienia klucz i wypisuje nowy DSN |
-| `faultline:issues:list [--project=<slug>] [--since=24h] [--new] [--status=…] [--limit=50] [--format=table\|json]` | Wypisuje problemy (tylko metadane, nigdy treść zdarzeń) do przeglądu z konsoli; `--since` przyjmuje datę ISO albo wiek (`90m`, `24h`, `7d`, `2w`), `--new` stosuje go do pierwszego wystąpienia |
-| `faultline:purge` | Usuwa zdarzenia po retencji i puste problemy |
+| `faultline:issues:list [--project=<slug>] [--since=24h] [--new] [--status=…] [--limit=50] [--format=table\|json]` | Wypisuje problemy (tylko metadane, nigdy treść zdarzeń) do przeglądu z konsoli; `--since` przyjmuje datę ISO albo wiek (`90m`, `24h`, `7d`, `2w`) i liczy od chwili, gdy Faultline odebrał zdarzenia, `--new` wypisuje tylko problemy odebrane od tego czasu po raz pierwszy |
+| `faultline:purge` | Usuwa zdarzenia po retencji i puste problemy; ignorowane problemy zostają, więc nie wracają jako nowe |
 | `faultline:worker:health` | Kończy się błędem, gdy worker Messengera nie zgłosił się przez 90 sekund |
 | `faultline:demo:seed --force` | Czyści bazę i wgrywa syntetyczne dane demo (tylko z `FAULTLINE_DEMO=1` i bez użytkowników innych niż `demo`) |
 
 ## Integracje
 
-- Telegram: ustaw `TELEGRAM_BOT_TOKEN` i `TELEGRAM_CHAT_ID`, żeby dostawać nowe problemy i regresje, najwyżej jedną wiadomość na problem na godzinę.
-- Digest: ustaw `DIGEST_TOKEN` (min. 32 znaki) i wołaj `GET /api/digest` z nagłówkiem `Authorization: Bearer <token>`. Pusty lub krótszy token wyłącza endpoint (404); limit wynosi 10 żądań na minutę na IP (429).
+- Telegram: ustaw `TELEGRAM_BOT_TOKEN` i `TELEGRAM_CHAT_ID`, żeby dostawać nowe problemy i regresje, najwyżej jedną wiadomość na problem na godzinę. Zdarzenie sprzed kliknięcia „Rozwiąż” nie jest regresją, nawet gdy dotrze później.
+- Digest: ustaw `DIGEST_TOKEN` (min. 32 znaki) i wołaj `GET /api/digest` z nagłówkiem `Authorization: Bearer <token>`. Obejmuje to, co Faultline odebrał w ciągu ostatnich 24 godzin, także zdarzenia, które zaszły wcześniej. Pusty lub krótszy token wyłącza endpoint (404); limit wynosi 10 żądań na minutę na IP (429).
 
 ## Testy
 

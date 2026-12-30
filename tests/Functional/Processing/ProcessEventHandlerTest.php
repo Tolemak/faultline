@@ -143,7 +143,7 @@ final class ProcessEventHandlerTest extends KernelTestCase
     {
         $this->process('a0000000000000000000000000000001', $this->exceptionPayload());
         $issue = $this->issues()[0];
-        $issue->resolve();
+        $issue->resolve(new \DateTimeImmutable('2026-09-27 09:59'));
         $this->entityManager->flush();
 
         $this->process('a0000000000000000000000000000002', $this->exceptionPayload());
@@ -151,6 +151,57 @@ final class ProcessEventHandlerTest extends KernelTestCase
         $this->entityManager->refresh($issue);
         self::assertSame(IssueStatus::Unresolved, $issue->getStatus());
         self::assertSame(IssueChange::Regression, $this->notifier->calls[1][1] ?? null);
+    }
+
+    public function testEventsFromBeforeResolvingDoNotReopenIssues(): void
+    {
+        $this->process('a0000000000000000000000000000001', $this->exceptionPayload());
+        $issue = $this->issues()[0];
+        $issue->resolve(new \DateTimeImmutable('2026-09-27 11:00'));
+        $this->entityManager->flush();
+
+        $late = (new \DateTimeImmutable('2026-09-27 10:30'))->getTimestamp();
+        $this->process('a0000000000000000000000000000002', $this->exceptionPayload() + ['timestamp' => $late], '2026-09-27 11:05');
+
+        self::assertSame(IssueStatus::Resolved, $issue->getStatus());
+        self::assertSame(2, $issue->getEventCount());
+        self::assertCount(1, $this->notifier->calls);
+
+        $this->process('a0000000000000000000000000000003', $this->exceptionPayload(), '2026-09-27 11:10');
+
+        self::assertSame(IssueStatus::Unresolved, $issue->getStatus());
+        self::assertSame(IssueChange::Regression, $this->notifier->calls[1][1] ?? null);
+    }
+
+    public function testRedeliveryNotifiesAgainWhenTheEventChangedTheIssue(): void
+    {
+        $this->process('a0000000000000000000000000000001', $this->exceptionPayload());
+        $this->entityManager->clear();
+        $this->process('a0000000000000000000000000000001', $this->exceptionPayload());
+
+        $issue = $this->issues()[0];
+        $issue->resolve(new \DateTimeImmutable('2026-09-27 11:00'));
+        $this->entityManager->flush();
+        $this->process('a0000000000000000000000000000002', $this->exceptionPayload(), '2026-09-27 12:00');
+        $this->entityManager->clear();
+        $this->process('a0000000000000000000000000000002', $this->exceptionPayload(), '2026-09-27 12:00');
+
+        self::assertSame(
+            [IssueChange::New, IssueChange::New, IssueChange::Regression, IssueChange::Regression],
+            array_column($this->notifier->calls, 1),
+        );
+        self::assertSame(2, $this->issues()[0]->getEventCount());
+    }
+
+    public function testOtherDuplicatesStaySilent(): void
+    {
+        $this->process('a0000000000000000000000000000001', $this->exceptionPayload());
+        $this->process('a0000000000000000000000000000001', $this->exceptionPayload(), '2026-09-27 10:05');
+        $this->process('a0000000000000000000000000000002', $this->exceptionPayload(), '2026-09-27 10:10');
+        $this->process('a0000000000000000000000000000002', $this->exceptionPayload(), '2026-09-27 10:10');
+
+        self::assertCount(1, $this->notifier->calls);
+        self::assertSame(2, $this->issues()[0]->getEventCount());
     }
 
     public function testSeparatesDifferentProblems(): void
@@ -178,9 +229,9 @@ final class ProcessEventHandlerTest extends KernelTestCase
     /**
      * @param array<string, mixed> $payload
      */
-    private function process(string $eventId, array $payload): void
+    private function process(string $eventId, array $payload, string $receivedAt = '2026-09-27 10:00'): void
     {
-        $this->handler()(new ProcessEvent(self::projectId($this->project), $eventId, json_encode($payload, \JSON_THROW_ON_ERROR), new \DateTimeImmutable('2026-09-27 10:00')));
+        $this->handler()(new ProcessEvent(self::projectId($this->project), $eventId, json_encode($payload, \JSON_THROW_ON_ERROR), new \DateTimeImmutable($receivedAt)));
     }
 
     private function handler(): ProcessEventHandler

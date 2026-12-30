@@ -87,7 +87,7 @@ final readonly class Ingestor
 
         $events = $envelope->eventItems();
         if (\count($events) > 1) {
-            $this->rateLimiter->consume($project, \count($events) - 1);
+            $this->rateLimiter->consume($project, \count($events) - 1, alreadyTaken: 1);
         }
 
         $headerId = EventId::normalize($envelope->header('event_id'));

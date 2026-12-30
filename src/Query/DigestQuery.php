@@ -41,7 +41,7 @@ final readonly class DigestQuery
                 'events' => array_sum($recentEvents),
                 'open_issues' => $this->openIssues(),
             ],
-            'new_issues' => $this->present($this->issuesInWindow('firstSeen', $from, $to), $recentEvents),
+            'new_issues' => $this->present($this->issuesInWindow('firstReceivedAt', $from, $to), $recentEvents),
             'regressions' => $this->present($this->issuesInWindow('regressedAt', $from, $to), $recentEvents),
             'top_issues' => $this->present($this->loadIssues(array_slice(array_keys($recentEvents), 0, self::TOP)), $recentEvents),
         ];

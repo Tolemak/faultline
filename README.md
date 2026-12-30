@@ -65,15 +65,15 @@ docker compose -f container/compose.yaml exec -T worker php bin/console faultlin
 | `faultline:user:create <username>` | Create the admin or reset its password |
 | `faultline:project:create <name> [--origin=…] [--retention=30]` | Create a project and print its DSN |
 | `faultline:project:rotate-key <slug>` | Replace the key and print the new DSN |
-| `faultline:issues:list [--project=<slug>] [--since=24h] [--new] [--status=…] [--limit=50] [--format=table\|json]` | List issues (metadata only, never event payloads) for a review from the shell; `--since` takes an ISO date or an age (`90m`, `24h`, `7d`, `2w`), `--new` applies it to first seen |
-| `faultline:purge` | Delete events past retention and empty issues |
+| `faultline:issues:list [--project=<slug>] [--since=24h] [--new] [--status=…] [--limit=50] [--format=table\|json]` | List issues (metadata only, never event payloads) for a review from the shell; `--since` takes an ISO date or an age (`90m`, `24h`, `7d`, `2w`) counted from when Faultline received the events, `--new` lists only issues first received since then |
+| `faultline:purge` | Delete events past retention and empty issues; ignored issues stay, so they do not come back as new |
 | `faultline:worker:health` | Exit with failure when the Messenger worker has not pinged within 90 seconds |
 | `faultline:demo:seed --force` | Wipe the database and load synthetic demo data (only with `FAULTLINE_DEMO=1` and no users other than `demo`) |
 
 ## Integrations
 
-- Telegram: set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` to get new issues and regressions, at most one message per issue per hour.
-- Digest: set `DIGEST_TOKEN` (32+ characters) and call `GET /api/digest` with `Authorization: Bearer <token>`. Empty or shorter tokens disable the endpoint (404); requests are limited to 10 per minute per IP (429).
+- Telegram: set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` to get new issues and regressions, at most one message per issue per hour. An event from before you clicked Resolve does not count as a regression, even when it arrives later.
+- Digest: set `DIGEST_TOKEN` (32+ characters) and call `GET /api/digest` with `Authorization: Bearer <token>`. It covers what Faultline received in the last 24 hours, also events that happened earlier. Empty or shorter tokens disable the endpoint (404); requests are limited to 10 per minute per IP (429).
 
 ## Tests
 

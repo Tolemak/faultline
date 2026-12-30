@@ -72,7 +72,7 @@ final class DigestControllerTest extends WebTestCase
         self::seedEvent($container, $project, ['message' => 'Came back'], new \DateTimeImmutable('-3 days'));
         $issues = $container->get(IssueRepository::class);
         $back = $issues->findOneBy(['title' => 'Came back']) ?? throw new \LogicException();
-        $back->resolve();
+        $back->resolve(new \DateTimeImmutable('-2 days'));
         $container->get(EntityManagerInterface::class)->flush();
         self::seedEvent($container, $project, ['message' => 'Came back'], new \DateTimeImmutable('-1 hour'));
         for ($i = 0; $i < 3; ++$i) {
@@ -98,5 +98,29 @@ final class DigestControllerTest extends WebTestCase
         self::assertSame('fatal', $top['level']);
         self::assertSame(['slug' => 'shop', 'name' => 'Shop'], $top['project']);
         self::assertStringStartsWith('http://localhost/projects/shop/issues/', (string) $top['url']);
+    }
+
+    public function testReportsEventsThatCameLate(): void
+    {
+        $container = self::getContainer();
+        $project = self::createProject($container, 'Shop');
+        self::seedEvent($container, $project, ['message' => 'Came back'], new \DateTimeImmutable('-5 days'));
+        $back = $container->get(IssueRepository::class)->findOneBy(['title' => 'Came back']) ?? throw new \LogicException();
+        $back->resolve(new \DateTimeImmutable('-4 days'));
+        $container->get(EntityManagerInterface::class)->flush();
+
+        $happened = new \DateTimeImmutable('-2 days');
+        foreach (['Came back', 'Offline'] as $message) {
+            self::seedEvent($container, $project, ['message' => $message, 'timestamp' => $happened->getTimestamp()], new \DateTimeImmutable('-1 hour'));
+        }
+
+        $this->client->request('GET', '/api/digest', server: ['HTTP_AUTHORIZATION' => 'Bearer '.self::TOKEN]);
+
+        self::assertResponseIsSuccessful();
+        $digest = json_decode((string) $this->client->getResponse()->getContent(), true, 16, \JSON_THROW_ON_ERROR);
+        self::assertIsArray($digest);
+        self::assertSame(['Offline'], array_column($digest['new_issues'] ?? [], 'title'));
+        self::assertSame(['Came back'], array_column($digest['regressions'] ?? [], 'title'));
+        self::assertSame([$happened->format(\DATE_ATOM)], array_column($digest['new_issues'] ?? [], 'first_seen'));
     }
 }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Repository;
 
+use App\Entity\Event;
 use App\Entity\Issue;
 use App\Entity\Project;
 use App\Enum\IssueStatus;
@@ -68,7 +69,7 @@ class IssueRepository extends ServiceEntityRepository
     /**
      * @return list<Issue>
      */
-    public function findForListing(?Project $project, ?\DateTimeImmutable $since, bool $bySinceFirstSeen, ?IssueStatus $status, int $limit): array
+    public function findForListing(?Project $project, ?\DateTimeImmutable $since, bool $onlyNew, ?IssueStatus $status, int $limit): array
     {
         $builder = $this->createQueryBuilder('i')
             ->addSelect('p')
@@ -81,7 +82,7 @@ class IssueRepository extends ServiceEntityRepository
             $builder->andWhere('i.project = :project')->setParameter('project', $project);
         }
         if (null !== $since) {
-            $builder->andWhere($bySinceFirstSeen ? 'i.firstSeen >= :since' : 'i.lastSeen >= :since')
+            $builder->andWhere($onlyNew ? 'i.firstReceivedAt >= :since' : \sprintf('EXISTS (SELECT e.id FROM %s e WHERE e.issue = i AND e.receivedAt >= :since)', Event::class))
                 ->setParameter('since', $since, Types::DATETIME_IMMUTABLE);
         }
         if (null !== $status) {

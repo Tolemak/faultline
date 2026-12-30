@@ -29,12 +29,35 @@ final class IssueTest extends TestCase
         self::assertEquals(new \DateTimeImmutable('2026-09-02'), $issue->getLastSeen());
         self::assertSame('v2', $issue->getLastRelease());
 
-        $issue->resolve();
+        $issue->resolve(new \DateTimeImmutable('2026-09-02 12:00'));
         self::assertSame(IssueStatus::Resolved, $issue->getStatus());
         self::assertNull($issue->getRegressedAt());
         self::assertTrue($issue->recordEvent('t', null, Level::Error, null, new \DateTimeImmutable('2026-09-03')));
         self::assertSame(IssueStatus::Unresolved, $issue->getStatus());
         self::assertEquals(new \DateTimeImmutable('2026-09-03'), $issue->getRegressedAt());
+    }
+
+    public function testEventsFromBeforeResolvingDoNotReopen(): void
+    {
+        $issue = $this->issue();
+        $issue->resolve(new \DateTimeImmutable('2026-09-03 10:00'));
+
+        self::assertFalse($issue->recordEvent('t', null, Level::Error, null, new \DateTimeImmutable('2026-09-03 09:59:59'), new \DateTimeImmutable('2026-09-03 10:05')));
+        self::assertSame(IssueStatus::Resolved, $issue->getStatus());
+        self::assertNull($issue->getRegressedAt());
+
+        self::assertTrue($issue->recordEvent('t', null, Level::Error, null, new \DateTimeImmutable('2026-09-03 10:00'), new \DateTimeImmutable('2026-09-05 10:00')));
+        self::assertSame(IssueStatus::Unresolved, $issue->getStatus());
+        self::assertEquals(new \DateTimeImmutable('2026-09-05 10:00'), $issue->getRegressedAt());
+    }
+
+    public function testKeepsTheTimeOfReceiptNextToTheEventTime(): void
+    {
+        $project = new Project('Shop', 'shop', str_repeat('a', 32), new \DateTimeImmutable('2026-01-01'));
+        $issue = new Issue($project, 'abc', 'Title', null, Level::Error, new \DateTimeImmutable('2026-09-01'), new \DateTimeImmutable('2026-09-03'));
+
+        self::assertEquals(new \DateTimeImmutable('2026-09-01'), $issue->getFirstSeen());
+        self::assertEquals(new \DateTimeImmutable('2026-09-03'), $issue->getFirstReceivedAt());
     }
 
     public function testIgnoredIssuesStayIgnored(): void

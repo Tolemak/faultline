@@ -11,6 +11,7 @@ use App\Query\IssueCriteria;
 use App\Query\IssueQuery;
 use App\Repository\IssueRepository;
 use Doctrine\ORM\EntityManagerInterface;
+use Psr\Clock\ClockInterface;
 use Symfony\Bridge\Doctrine\Attribute\MapEntity;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
@@ -60,13 +61,13 @@ final class IssueController extends AbstractController
     }
 
     #[Route('/projects/{slug}/issues/{id}/status', name: 'app_issue_status', requirements: ['id' => '\d{1,9}'], methods: ['POST'])]
-    public function status(Request $request, #[MapEntity(mapping: ['slug' => 'slug'])] Project $project, int $id, EntityManagerInterface $entityManager): Response
+    public function status(Request $request, #[MapEntity(mapping: ['slug' => 'slug'])] Project $project, int $id, EntityManagerInterface $entityManager, ClockInterface $clock): Response
     {
         $issue = $this->find($project, $id);
         $this->assertCsrf($request, 'issue_status_'.$id);
 
         match ($request->request->all()['action'] ?? null) {
-            'resolve' => $issue->resolve(),
+            'resolve' => $issue->resolve($clock->now()),
             'ignore' => $issue->ignore(),
             'reopen' => $issue->reopen(),
             default => throw new BadRequestHttpException('Unknown action.'),

@@ -60,7 +60,13 @@ class Issue
     #[ORM\Column(nullable: true)]
     private ?\DateTimeImmutable $regressedAt = null;
 
-    public function __construct(Project $project, string $fingerprint, string $title, ?string $culprit, Level $level, \DateTimeImmutable $seenAt)
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $firstReceivedAt = null;
+
+    #[ORM\Column(nullable: true)]
+    private ?\DateTimeImmutable $resolvedAt = null;
+
+    public function __construct(Project $project, string $fingerprint, string $title, ?string $culprit, Level $level, \DateTimeImmutable $seenAt, ?\DateTimeImmutable $receivedAt = null)
     {
         $this->project = $project;
         $this->fingerprint = $fingerprint;
@@ -69,6 +75,7 @@ class Issue
         $this->level = $level;
         $this->firstSeen = $seenAt;
         $this->lastSeen = $seenAt;
+        $this->firstReceivedAt = $receivedAt ?? $seenAt;
     }
 
     public function getId(): ?int
@@ -136,12 +143,17 @@ class Issue
         return $this->regressedAt;
     }
 
+    public function getFirstReceivedAt(): ?\DateTimeImmutable
+    {
+        return $this->firstReceivedAt;
+    }
+
     public function markNotified(\DateTimeImmutable $at): void
     {
         $this->lastNotifiedAt = $at;
     }
 
-    public function recordEvent(string $title, ?string $culprit, Level $level, ?string $release, \DateTimeImmutable $seenAt): bool
+    public function recordEvent(string $title, ?string $culprit, Level $level, ?string $release, \DateTimeImmutable $seenAt, ?\DateTimeImmutable $receivedAt = null): bool
     {
         $this->title = $title;
         $this->culprit = $culprit;
@@ -157,9 +169,9 @@ class Issue
             $this->lastRelease = $release;
         }
 
-        if (IssueStatus::Resolved === $this->status) {
+        if (IssueStatus::Resolved === $this->status && $seenAt >= ($this->resolvedAt ?? $seenAt)) {
             $this->status = IssueStatus::Unresolved;
-            $this->regressedAt = $seenAt;
+            $this->regressedAt = $receivedAt ?? $seenAt;
 
             return true;
         }
@@ -167,9 +179,10 @@ class Issue
         return false;
     }
 
-    public function resolve(): void
+    public function resolve(\DateTimeImmutable $at): void
     {
         $this->status = IssueStatus::Resolved;
+        $this->resolvedAt = $at;
     }
 
     public function ignore(): void
