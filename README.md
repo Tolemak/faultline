@@ -64,7 +64,7 @@ docker compose -f container/compose.yaml exec -T worker php bin/console faultlin
 
 ## Commands
 
-See [console commands](docs/commands.md) for listing issues from the shell, projects, keys and cleanup.
+See [console commands](docs/commands.md) for listing and reading issues from the shell, projects, keys and cleanup.
 
 ## Integrations
 

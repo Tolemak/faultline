@@ -64,7 +64,7 @@ docker compose -f container/compose.yaml exec -T worker php bin/console faultlin
 
 ## Komendy
 
-[Polecenia konsoli](docs/commands.pl.md) opisują listę problemów z konsoli, projekty, klucze i sprzątanie.
+[Polecenia konsoli](docs/commands.pl.md) opisują listę i podgląd problemów z konsoli, projekty, klucze i sprzątanie.
 
 ## Integracje
 

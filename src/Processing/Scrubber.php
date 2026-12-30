@@ -112,6 +112,14 @@ final class Scrubber
         return NumberMasker::mask($this->filterText($value));
     }
 
+    /**
+     * Also removes secrets and logins that a message, an address or a line of code contains. Invalid UTF-8 is replaced.
+     */
+    public function scrubText(string $text): string
+    {
+        return NumberMasker::mask(PrintedTextFilter::filter(mb_scrub($text, 'UTF-8'), $this->isSensitiveKey(...)), TextEncoding::Url);
+    }
+
     public function scrubQueryString(string $query): string
     {
         return NumberMasker::mask($this->filterText($this->filterQuery(TextSecretFilter::filterPasswords($query))), TextEncoding::Url);

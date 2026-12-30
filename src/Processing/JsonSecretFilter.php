@@ -46,7 +46,7 @@ final class JsonSecretFilter
         return json_validate(ltrim($json, self::BYTE_ORDER_MARK), flags: \JSON_INVALID_UTF8_IGNORE);
     }
 
-    private static function findValueEnd(string $json, int $offset): int
+    public static function findValueEnd(string $json, int $offset): int
     {
         $depth = 0;
         while (1 === preg_match(self::VALUE_TOKEN, $json, $match, 0, $offset)) {

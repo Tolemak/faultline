@@ -841,6 +841,106 @@ final class ScrubberTest extends TestCase
         return (new Scrubber())->scrubEvent(EventFactory::normalized(['breadcrumbs' => [['data' => $data]]]))->breadcrumbs[0]['data'];
     }
 
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function textsWithSecrets(): iterable
+    {
+        $secret = self::syntheticSecret();
+
+        yield 'query parameter' => ["GET https://example.invalid/?token=$secret&page=2 failed", 'GET https://example.invalid/?token=[filtered]&page=2 failed'];
+        yield 'encoded parameter name' => ["GET /a?api%5Fkey=$secret&page=2", 'GET /a?api%5Fkey=[filtered]&page=2'];
+        yield 'key=value' => ["Login with password=$secret, retry", 'Login with password=[filtered], retry'];
+        yield 'key: value' => ["client_secret: $secret (rejected)", 'client_secret: [filtered] (rejected)'];
+        yield 'value in quotes' => ["password = \"$secret and $secret\" rejected", 'password = "[filtered]" rejected'];
+        yield 'value without a closing quote' => ["{\"token\":\"$secret", '{"token":"[filtered]'];
+        yield 'JSON' => ["Sent {\"api_key\": \"$secret\", \"step\": 2}", 'Sent {"api_key": "[filtered]", "step": 2}'];
+        yield 'escaped JSON' => ["{\\\"password\\\":\\\"$secret\\\",\\\"step\\\":2}", '{\"password\":\"[filtered]\",\"step\":2}'];
+        yield 'nested JSON' => ["{\"session\":{\"id\":\"$secret\"},\"step\":2}", '{"session":[filtered],"step":2}'];
+        yield 'PHP array' => ["['password' => '$secret', 'step' => 2]", "['password' => '[filtered]', 'step' => 2]"];
+        yield 'PHP assignment' => ["\$config['password'] = '$secret';", "\$config['password'] = '[filtered]';"];
+        yield 'printed array' => ["[secret] => $secret", '[secret] => [filtered]'];
+        yield 'Authorization header' => ["Authorization: Basic $secret rejected", 'Authorization: [filtered] rejected'];
+        yield 'Authorization header with parameters' => ["Authorization: Digest username=\"a b\", response=\"$secret\" rejected", 'Authorization: [filtered] rejected'];
+        yield 'Authorization header in quotes' => ["curl -H \"Authorization: Bearer $secret\" https://example.invalid/", 'curl -H "Authorization: [filtered]" https://example.invalid/'];
+        yield 'Bearer value' => ["Header Bearer $secret rejected", 'Header Bearer [filtered] rejected'];
+        yield 'Bearer value behind another name' => ["token: Bearer $secret rejected", 'token: [filtered] rejected'];
+        yield 'cookies' => ["Cookie: sid=$secret; theme=$secret rejected", 'Cookie: [filtered] rejected'];
+        yield 'login in a URL' => ["postgres://app:$secret@db.example.invalid/shop is down", 'postgres://db.example.invalid/shop is down'];
+        yield 'login with an at sign' => ["https://app:$secret@$secret@example.invalid/app.js", 'https://example.invalid/app.js'];
+        yield 'login in an escaped URL' => ["https:\\/\\/app:$secret@example.invalid\\/app.js", 'https:\/\/example.invalid\/app.js'];
+        yield 'login cut by a length limit' => ["Cannot reach https://app:$secret", 'Cannot reach https://'];
+        yield 'encoded card in a URL' => ['GET /pay?card=4111%201111%201111%201111 failed', 'GET /pay?card=[card] failed'];
+        yield 'invalid UTF-8' => ["Zo\xEB sent token=$secret", 'Zo? sent token=[filtered]'];
+        yield 'already filtered' => ['GET /a?token=[filtered]&page=2', 'GET /a?token=[filtered]&page=2'];
+    }
+
+    #[DataProvider('textsWithSecrets')]
+    public function testSecretInFreeTextIsFiltered(string $text, string $printed): void
+    {
+        self::assertSame($printed, (new Scrubber())->scrubText($text));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function harmlessTexts(): iterable
+    {
+        foreach ([
+            'Unexpected token < in JSON at position 0',
+            'App\Security\TokenExpiredException: Signature is too old',
+            'Token::create() failed',
+            'if ($token === null) {',
+            'thrown in /srv/shop/src/Token.php:42',
+            'author: Ann, step=2',
+            'Mail to someone@example.invalid bounced',
+            'https://cdn.example.invalid/npm/react@18/index.js',
+            'Cannot reach redis://cache.example.invalid:6379.',
+            'Żółw: brak pliku',
+            '',
+        ] as $text) {
+            yield "text: $text" => [$text];
+        }
+    }
+
+    #[DataProvider('harmlessTexts')]
+    public function testFreeTextWithoutSecretsStays(string $text): void
+    {
+        self::assertSame($text, (new Scrubber())->scrubText($text));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function hostileTextParts(): iterable
+    {
+        foreach (['a', 'a ', ' ', '"', '"]', '\\', '[', '%', '//a', '://a:', '@', 'token=', 'token:"', 'token:[', 'auth: a, ', 'cookie: a; ', 'bearer ', "\xFF"] as $part) {
+            yield bin2hex($part) => [$part];
+        }
+    }
+
+    #[DataProvider('hostileTextParts')]
+    public function testSecretBehindHostileTextIsFilteredInTime(string $repeated): void
+    {
+        $secret = self::syntheticSecret();
+        $count = intdiv(262_144, \strlen($repeated));
+        $quarter = str_repeat($repeated, intdiv($count, 4))." password=$secret";
+        $whole = str_repeat($repeated, $count)." password=$secret";
+
+        $printed = self::resultInLinearTime(
+            static fn (): string => (new Scrubber())->scrubText($quarter),
+            static fn (): string => (new Scrubber())->scrubText($whole),
+        );
+
+        self::assertStringContainsString(Scrubber::FILTERED, $printed);
+        self::assertFalse(str_contains($printed, $secret), 'The secret must be filtered.');
+    }
+
+    private static function syntheticSecret(): string
+    {
+        return implode('-', ['synthetic', 'value', '42']);
+    }
+
     private static function scrubBodyInLinearTime(string $start, string $repeated, int $count, string $end = ''): string
     {
         $quarter = $start.str_repeat($repeated, intdiv($count, 4)).$end;
