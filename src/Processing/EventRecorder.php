@@ -11,7 +11,6 @@ use App\Notification\IssueChange;
 use App\Repository\EventRepository;
 use App\Repository\IssueDailyCountRepository;
 use App\Repository\IssueRepository;
-use App\Repository\IssueSkippedCountRepository;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -23,7 +22,6 @@ final readonly class EventRecorder
         private IssueRepository $issues,
         private EventRepository $events,
         private IssueDailyCountRepository $dailyCounts,
-        private IssueSkippedCountRepository $skippedCounts,
         #[Autowire(env: 'int:ISSUE_DAILY_EVENT_LIMIT')]
         private int $dailyLimit,
     ) {
@@ -68,7 +66,7 @@ final readonly class EventRecorder
             $receivedToday = $this->dailyCounts->increment($issue, $receivedAt);
 
             if (null === $change && $this->dailyLimit > 0 && $receivedToday > $this->dailyLimit) {
-                $this->skippedCounts->increment($issue, $receivedAt);
+                $this->dailyCounts->incrementSkipped($issue, $receivedAt);
             } else {
                 $this->entityManager->persist(new Event($project, $issue, $event, $receivedAt));
                 $this->entityManager->flush();

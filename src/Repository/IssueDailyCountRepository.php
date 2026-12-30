@@ -33,4 +33,18 @@ class IssueDailyCountRepository extends ServiceEntityRepository
             ['issue' => ParameterType::INTEGER, 'day' => ParameterType::STRING],
         );
     }
+
+    /**
+     * Counts an event over the daily limit in the hour it was received.
+     */
+    public function incrementSkipped(Issue $issue, \DateTimeImmutable $receivedAt): void
+    {
+        $this->getEntityManager()->getConnection()->executeStatement(
+            'INSERT INTO issue_skipped_count (issue_id, hour, count, last_received_at) VALUES (:issue, :hour, 1, :receivedAt)
+             ON CONFLICT (issue_id, hour) DO UPDATE SET count = issue_skipped_count.count + 1,
+                 last_received_at = GREATEST(issue_skipped_count.last_received_at, EXCLUDED.last_received_at)',
+            ['issue' => $issue->getId(), 'hour' => $receivedAt->format('Y-m-d H:00:00'), 'receivedAt' => $receivedAt->format('Y-m-d H:i:s')],
+            ['issue' => ParameterType::INTEGER],
+        );
+    }
 }
