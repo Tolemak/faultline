@@ -65,6 +65,29 @@ final class IssueTest extends TestCase
         self::assertSame('e2', $issue->getPendingEventId());
     }
 
+    public function testALateEventDoesNotTurnTheDescriptionBack(): void
+    {
+        $issue = $this->issue();
+        $issue->recordEvent('Newer', 'new()', Level::Error, 'v2', new \DateTimeImmutable('2026-09-03'));
+
+        $issue->recordEvent('Older', 'old()', Level::Fatal, 'v1', new \DateTimeImmutable('2026-09-02'));
+        self::assertSame(['Newer', 'new()', Level::Error, 'v2'], [$issue->getTitle(), $issue->getCulprit(), $issue->getLevel(), $issue->getLastRelease()]);
+
+        $issue->recordEvent('Same time', 'same()', Level::Warning, 'v3', new \DateTimeImmutable('2026-09-03'));
+        self::assertSame(['Same time', 'same()', Level::Warning, 'v3'], [$issue->getTitle(), $issue->getCulprit(), $issue->getLevel(), $issue->getLastRelease()]);
+    }
+
+    public function testARegressionFromASlowClockDescribesTheIssue(): void
+    {
+        $issue = $this->issue();
+        $issue->recordEvent('Before', null, Level::Error, 'v1', new \DateTimeImmutable('2026-09-03 10:00'));
+        $issue->resolve(new \DateTimeImmutable('2026-09-03 10:00'));
+
+        self::assertTrue($issue->recordEvent('Again', 'again()', Level::Fatal, 'v2', new \DateTimeImmutable('2026-09-03 09:59'), new \DateTimeImmutable('2026-09-03 10:01')));
+        self::assertSame(['Again', 'again()', Level::Fatal, 'v2'], [$issue->getTitle(), $issue->getCulprit(), $issue->getLevel(), $issue->getLastRelease()]);
+        self::assertEquals(new \DateTimeImmutable('2026-09-03 10:00'), $issue->getLastSeen());
+    }
+
     public function testKeepsTheTimeOfReceiptNextToTheEventTime(): void
     {
         $project = new Project('Shop', 'shop', str_repeat('a', 32), new \DateTimeImmutable('2026-01-01'));

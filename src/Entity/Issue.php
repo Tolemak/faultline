@@ -170,21 +170,22 @@ class Issue
     public function recordEvent(string $title, ?string $culprit, Level $level, ?string $release, \DateTimeImmutable $seenAt, ?\DateTimeImmutable $receivedAt = null, ?string $eventId = null): bool
     {
         $receivedAt ??= $seenAt;
-        $this->title = $title;
-        $this->culprit = $culprit;
-        $this->level = $level;
+        $reopens = IssueStatus::Resolved === $this->status && !$this->isFromBeforeResolving($seenAt, $receivedAt);
 
+        if ($reopens || $seenAt >= $this->lastSeen) {
+            $this->title = $title;
+            $this->culprit = $culprit;
+            $this->level = $level;
+            $this->lastRelease = $release ?? $this->lastRelease;
+        }
         if ($seenAt > $this->lastSeen) {
             $this->lastSeen = $seenAt;
         }
         if ($seenAt < $this->firstSeen) {
             $this->firstSeen = $seenAt;
         }
-        if (null !== $release) {
-            $this->lastRelease = $release;
-        }
 
-        if (IssueStatus::Resolved === $this->status && !$this->isFromBeforeResolving($seenAt, $receivedAt)) {
+        if ($reopens) {
             $this->status = IssueStatus::Unresolved;
             $this->regressedAt = $receivedAt;
             $this->pendingEventId = $eventId;
