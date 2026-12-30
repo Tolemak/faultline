@@ -80,9 +80,9 @@ class Issue
         $this->title = $title;
         $this->culprit = $culprit;
         $this->level = $level;
-        $this->firstSeen = $seenAt;
-        $this->lastSeen = $seenAt;
         $this->firstReceivedAt = $receivedAt ?? $seenAt;
+        $this->firstSeen = min($seenAt, $this->firstReceivedAt);
+        $this->lastSeen = $this->firstSeen;
         $this->pendingEventId = $eventId;
     }
 
@@ -172,7 +172,8 @@ class Issue
         $receivedAt ??= $seenAt;
         $reopens = IssueStatus::Resolved === $this->status && !$this->isFromBeforeResolving($seenAt, $receivedAt);
 
-        if ($reopens || $seenAt >= $this->lastSeen) {
+        $seenAt = min($seenAt, $receivedAt);
+        if ($seenAt->getTimestamp() >= $this->lastSeen->getTimestamp()) {
             $this->title = $title;
             $this->culprit = $culprit;
             $this->level = $level;

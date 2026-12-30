@@ -77,15 +77,40 @@ final class IssueTest extends TestCase
         self::assertSame(['Same time', 'same()', Level::Warning, 'v3'], [$issue->getTitle(), $issue->getCulprit(), $issue->getLevel(), $issue->getLastRelease()]);
     }
 
-    public function testARegressionFromASlowClockDescribesTheIssue(): void
+    public function testARegressionFromASlowClockKeepsTheNewerDescription(): void
     {
         $issue = $this->issue();
         $issue->recordEvent('Before', null, Level::Error, 'v1', new \DateTimeImmutable('2026-09-03 10:00'));
         $issue->resolve(new \DateTimeImmutable('2026-09-03 10:00'));
 
         self::assertTrue($issue->recordEvent('Again', 'again()', Level::Fatal, 'v2', new \DateTimeImmutable('2026-09-03 09:59'), new \DateTimeImmutable('2026-09-03 10:01')));
-        self::assertSame(['Again', 'again()', Level::Fatal, 'v2'], [$issue->getTitle(), $issue->getCulprit(), $issue->getLevel(), $issue->getLastRelease()]);
+        self::assertSame(['Before', null, Level::Error, 'v1'], [$issue->getTitle(), $issue->getCulprit(), $issue->getLevel(), $issue->getLastRelease()]);
         self::assertEquals(new \DateTimeImmutable('2026-09-03 10:00'), $issue->getLastSeen());
+    }
+
+    public function testAClockRunningAheadDoesNotBlockTheDescription(): void
+    {
+        $project = new Project('Shop', 'shop', str_repeat('a', 32), new \DateTimeImmutable('2026-01-01'));
+        $received = new \DateTimeImmutable('2026-09-03 12:00');
+        $issue = new Issue($project, 'abc', 'Title', null, Level::Error, new \DateTimeImmutable('2026-09-03 12:50'), $received);
+        self::assertEquals($received, $issue->getFirstSeen());
+        self::assertEquals($received, $issue->getLastSeen());
+
+        $issue->recordEvent('Ahead', null, Level::Error, 'v1', new \DateTimeImmutable('2026-09-03 12:55'), new \DateTimeImmutable('2026-09-03 12:05'));
+        self::assertEquals(new \DateTimeImmutable('2026-09-03 12:05'), $issue->getLastSeen());
+
+        $issue->recordEvent('On time', 'now()', Level::Fatal, 'v2', new \DateTimeImmutable('2026-09-03 12:06'), new \DateTimeImmutable('2026-09-03 12:06'));
+        self::assertSame(['On time', 'now()', Level::Fatal, 'v2'], [$issue->getTitle(), $issue->getCulprit(), $issue->getLevel(), $issue->getLastRelease()]);
+        self::assertEquals($received, $issue->getFirstSeen());
+    }
+
+    public function testEventsWithinOneSecondCountAsEqual(): void
+    {
+        $issue = $this->issue();
+        $issue->recordEvent('First', null, Level::Error, 'v1', new \DateTimeImmutable('2026-09-03 10:00:00.900000'));
+
+        $issue->recordEvent('Second', 'second()', Level::Fatal, 'v2', new \DateTimeImmutable('2026-09-03 10:00:00.100000'));
+        self::assertSame(['Second', 'second()', Level::Fatal, 'v2'], [$issue->getTitle(), $issue->getCulprit(), $issue->getLevel(), $issue->getLastRelease()]);
     }
 
     public function testKeepsTheTimeOfReceiptNextToTheEventTime(): void
