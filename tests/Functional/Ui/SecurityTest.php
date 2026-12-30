@@ -23,6 +23,7 @@ final class SecurityTest extends WebTestCase
     protected function setUp(): void
     {
         $this->client = static::createClient();
+        self::getContainer()->get('cache.global_clearer')->clearPool('cache.anonymous_limiter');
     }
 
     public function testAnonymousUsersAreRedirectedToLogin(): void

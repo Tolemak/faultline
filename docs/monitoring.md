@@ -39,7 +39,7 @@ JSON fields:
 | `telegram` | Whether the token and chat id are set and well-formed. Nothing is sent |
 | `lastPurge` | Always `null`: the purge does not store its time |
 | `databaseBytes` | Database size |
-| `projects[]` | `slug`, `lastEvent` and `silentSeconds` of the last stored event, by the time it was received; `null` when no event is stored |
+| `projects[]` | `slug`, `lastEvent` and `silentSeconds` of the last stored event, by the time it was received, events over the daily limit included; `null` when there is none |
 
 The command reads the queues of the Doctrine transport: messages in `failed` count as failed, messages in any other queue as waiting or planned for later, so the queue name in `MESSENGER_TRANSPORT_DSN` does not matter. With another transport there the waiting messages are not seen.
 

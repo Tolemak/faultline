@@ -39,7 +39,7 @@ Pola JSON:
 | `telegram` | Czy token i id czatu są ustawione i mają poprawny format. Nic nie jest wysyłane |
 | `lastPurge` | Zawsze `null`: czyszczenie nie zapisuje swojego czasu |
 | `databaseBytes` | Rozmiar bazy |
-| `projects[]` | `slug`, `lastEvent` i `silentSeconds` ostatniego zapisanego zdarzenia według czasu odebrania; `null`, gdy projekt nie ma zapisanych zdarzeń |
+| `projects[]` | `slug`, `lastEvent` i `silentSeconds` ostatniego zdarzenia według czasu odebrania, razem ze zdarzeniami ponad dzienny limit; `null`, gdy nie ma żadnego |
 
 Komenda czyta kolejki transportu Doctrine: wiadomości z `failed` liczy jako nieudane, a z każdej innej kolejki jako czekające lub zaplanowane na później, więc nazwa kolejki w `MESSENGER_TRANSPORT_DSN` nie ma znaczenia. Przy innym transporcie nie zobaczy czekających wiadomości.
 
