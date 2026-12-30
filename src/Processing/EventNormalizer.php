@@ -235,19 +235,6 @@ final class EventNormalizer
     }
 
     /**
-     * Masks a secret under a name longer than the limit, because the cut name may no longer show that it is one.
-     */
-    private function namedText(mixed $name, mixed $value): ?string
-    {
-        $text = Text::of($value, 200);
-        if (null === $text || !\is_string($name) || mb_strlen($name) <= self::MAX_NAME_LENGTH) {
-            return $text;
-        }
-
-        return (new Scrubber())->isSecret($name, $text) ? Scrubber::FILTERED : $text;
-    }
-
-    /**
      * @return array<string, mixed>|null
      */
     private function request(mixed $value): ?array
@@ -349,5 +336,18 @@ final class EventNormalizer
         }
 
         return $map;
+    }
+
+    /**
+     * Masks a secret under a name longer than the limit, because the cut name may no longer show that it is one.
+     */
+    private function namedText(mixed $name, mixed $value): ?string
+    {
+        $text = Text::of($value, 200);
+        if (null === $text || !\is_string($name) || mb_strlen($name) <= self::MAX_NAME_LENGTH) {
+            return $text;
+        }
+
+        return (new Scrubber())->isSecret($name, $text) ? Scrubber::FILTERED : $text;
     }
 }
