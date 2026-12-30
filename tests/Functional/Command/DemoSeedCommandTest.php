@@ -9,6 +9,7 @@ use App\Entity\Issue;
 use App\Entity\Project;
 use App\Enum\IssueStatus;
 use App\Repository\IssueRepository;
+use App\Repository\MonitorRepository;
 use App\Repository\ProjectRepository;
 use App\Repository\UserRepository;
 use App\Tests\Support\AdminFixtures;
@@ -53,11 +54,12 @@ final class DemoSeedCommandTest extends KernelTestCase
         self::assertSame(['Billing worker', 'Shop API', 'Storefront'], array_map(static fn (Project $project): string => $project->getName(), $container->get(ProjectRepository::class)->findAllOrdered()));
 
         $issues = $container->get(IssueRepository::class)->findAll();
-        self::assertCount(12, $issues);
+        self::assertCount(13, $issues);
         $statuses = array_map(static fn (Issue $issue): IssueStatus => $issue->getStatus(), $issues);
         self::assertContains(IssueStatus::Resolved, $statuses);
         self::assertContains(IssueStatus::Ignored, $statuses);
         self::assertNotEmpty(array_filter($issues, static fn (Issue $issue): bool => null !== $issue->getRegressedAt()));
+        self::assertSame(3, $container->get(MonitorRepository::class)->count([]));
         self::assertMatchesRegularExpression('/Demo data ready: \d+ events\./', $tester->getDisplay());
     }
 

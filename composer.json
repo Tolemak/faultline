@@ -14,6 +14,7 @@
         "doctrine/doctrine-bundle": "^3.3.3",
         "doctrine/doctrine-migrations-bundle": "^4.0",
         "doctrine/orm": "^3.7.5",
+        "dragonmantank/cron-expression": "^3.6",
         "symfony/asset": "8.2.*",
         "symfony/asset-mapper": "8.2.*",
         "symfony/clock": "8.2.*",

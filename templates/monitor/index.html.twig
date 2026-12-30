@@ -1,0 +1,71 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}{{ 'monitors.title'|trans }} · {{ project.name }}{% endblock %}
+
+{% block breadcrumbs %}{{ include('partials/project_nav.html.twig', {active: 'monitors'}) }}{% endblock %}
+
+{% block body %}
+    <div class="page-head">
+        <h1>{{ 'monitors.title'|trans }}</h1>
+        <p class="muted">{{ 'monitors.subtitle'|trans }}</p>
+    </div>
+
+    {% if page.full %}
+        <p class="muted">{{ 'monitors.limit_reached'|trans({limit: page.total}) }}</p>
+    {% endif %}
+
+    {% if page.overviews is empty %}
+        <p class="empty">{{ 'monitors.empty'|trans }}</p>
+    {% else %}
+        <ul class="monitors">
+            {% for overview in page.overviews %}
+                {% set monitor = overview.monitor %}
+                {% set schedule = monitor.schedule %}
+                <li class="monitor monitor--{{ monitor.state.value }}">
+                    <div class="monitor__head">
+                        <h2 class="monitor__slug">{{ monitor.slug }}</h2>
+                        <span class="muted">{{ monitor.environment }}</span>
+                        <span class="monitor__state">{{ ('monitors.state_' ~ monitor.state.value)|trans }} · <time datetime="{{ monitor.stateSince|date('c') }}">{{ monitor.stateSince|ago }}</time></span>
+                    </div>
+                    <dl class="facts">
+                        <div>
+                            <dt>{{ 'monitors.schedule'|trans }}</dt>
+                            <dd>
+                                {%- if schedule is null -%}
+                                    {{ 'monitors.no_schedule'|trans }}
+                                {%- elseif schedule.expression is defined -%}
+                                    {{ schedule.expression }} {{ schedule.timezone }}
+                                {%- else -%}
+                                    {{ ('monitors.every_' ~ schedule.unit.value)|trans({count: schedule.value}) }}
+                                {%- endif -%}
+                            </dd>
+                        </div>
+                        <div><dt>{{ 'monitors.margin'|trans }}</dt><dd>{{ 'monitors.minutes'|trans({count: monitor.marginMinutes}) }}</dd></div>
+                        <div><dt>{{ 'monitors.max_runtime'|trans }}</dt><dd>{{ 'monitors.minutes'|trans({count: monitor.maxRuntimeMinutes}) }}</dd></div>
+                        <div><dt>{{ 'monitors.last_check_in'|trans }}</dt><dd><time datetime="{{ monitor.lastCheckInAt|date('c') }}">{{ monitor.lastCheckInAt|ago }}</time></dd></div>
+                        <div><dt>{{ 'monitors.next_expected'|trans }}</dt><dd>{% if monitor.nextExpectedAt %}<time datetime="{{ monitor.nextExpectedAt|date('c') }}">{{ monitor.nextExpectedAt|date('Y-m-d H:i') }} UTC</time>{% else %}—{% endif %}</dd></div>
+                    </dl>
+                    {% if overview.issue %}
+                        <a class="monitor__issue" href="{{ path('app_issue', {slug: project.slug, id: overview.issue.id}) }}">{{ 'monitors.issue'|trans }} · {{ ('status.' ~ overview.issue.status.value)|trans }}</a>
+                    {% endif %}
+                </li>
+            {% endfor %}
+        </ul>
+
+        {% if page.pages > 1 %}
+            <nav class="pager" aria-label="{{ 'monitors.pages'|trans }}">
+                {% if page.page > 1 %}
+                    <a href="{{ path('app_monitors', {slug: project.slug, page: page.page - 1}) }}" rel="prev">{{ 'pager.previous'|trans }}</a>
+                {% endif %}
+                <span>{{ 'pager.position'|trans({page: page.page, pages: page.pages}) }}</span>
+                {% if page.page < page.pages %}
+                    <a href="{{ path('app_monitors', {slug: project.slug, page: page.page + 1}) }}" rel="next">{{ 'pager.next'|trans }}</a>
+                {% endif %}
+            </nav>
+        {% endif %}
+    {% endif %}
+{% endblock %}
+
+{% block bar %}
+    <tolemak-field label="{{ 'bar.monitors'|trans }}">{{ page.total }}</tolemak-field>
+{% endblock %}

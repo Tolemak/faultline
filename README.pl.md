@@ -19,6 +19,7 @@ Demo na żywo (tylko do odczytu, logowanie jednym kliknięciem): [faultline-demo
 | --- | --- |
 | [docs/sentry-protocol.pl.md](docs/sentry-protocol.pl.md) | Które części protokołu Sentry działają: endpointy, uwierzytelnianie, kompresja, CORS, limity, zapisywane dane, czyszczenie |
 | [docs/alerts.pl.md](docs/alerts.pl.md) | Kiedy alerty Telegram są wysyłane, powtarzane, łączone i porzucane |
+| [docs/monitors.pl.md](docs/monitors.pl.md) | Monitory cron: konfiguracja w SDK, kiedy powstaje problem, strefy czasowe, restarty, retencja |
 | [docs/status-bar.pl.md](docs/status-bar.pl.md) | Wspólny pasek statusu `<tolemak-bar>`: elementy bez frameworka, kolory, CSP, zdarzenia motywu i języka |
 | [docs/plan.md](docs/plan.md) | Pierwotny plan (po angielsku): stack, zakres protokołu, domena, grupowanie, bezpieczeństwo, etapy |
 | [docs/first-event.pl.md](docs/first-event.pl.md) | Pierwsze zdarzenie krok po kroku |

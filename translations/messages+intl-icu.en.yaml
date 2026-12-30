@@ -9,6 +9,7 @@ login:
 bar:
     projects: projects
     issues: issues
+    monitors: monitors
     magnitude: magnitude
 projects:
     title: Projects
@@ -79,9 +80,36 @@ level:
     warning: Warning
     error: Error
     fatal: Fatal
+monitors:
+    title: Monitors
+    subtitle: Scheduled jobs that report through Sentry check-ins. A job that stays silent opens an issue.
+    empty: No monitors yet. A monitor appears after the first check-in sent by the SDK.
+    limit_reached: 'This project has reached the limit of {limit} monitors. Check-ins of new ones are dropped.'
+    pages: Pages
+    schedule: Schedule
+    no_schedule: Not set
+    margin: Margin
+    max_runtime: Maximum run time
+    last_check_in: Last check-in
+    next_expected: Next expected
+    issue: Issue
+    minutes: '{count} min'
+    every_minute: '{count, plural, one {Every minute} other {Every # minutes}}'
+    every_hour: '{count, plural, one {Every hour} other {Every # hours}}'
+    every_day: '{count, plural, one {Every day} other {Every # days}}'
+    every_week: '{count, plural, one {Every week} other {Every # weeks}}'
+    every_month: '{count, plural, one {Every month} other {Every # months}}'
+    every_year: '{count, plural, one {Every year} other {Every # years}}'
+    state_waiting: Waiting for a result
+    state_ok: OK
+    state_error: Error
+    state_missed: Missed
+    state_timeout: Over time
 pager:
     newer: Newer
     older: Older
+    previous: Previous
+    next: Next
     position: 'Page {page} of {pages}'
 issue:
     resolve: Resolve

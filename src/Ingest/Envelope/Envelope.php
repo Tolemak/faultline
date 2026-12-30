@@ -21,11 +21,27 @@ final readonly class Envelope
      */
     public function eventItems(): array
     {
-        return array_values(array_filter($this->items, static fn (EnvelopeItem $item): bool => 'event' === $item->type));
+        return $this->itemsOfType('event');
+    }
+
+    /**
+     * @return list<EnvelopeItem>
+     */
+    public function checkInItems(): array
+    {
+        return $this->itemsOfType('check_in');
     }
 
     public function header(string $name): mixed
     {
         return $this->headers[$name] ?? null;
+    }
+
+    /**
+     * @return list<EnvelopeItem>
+     */
+    private function itemsOfType(string $type): array
+    {
+        return array_values(array_filter($this->items, static fn (EnvelopeItem $item): bool => $type === $item->type));
     }
 }

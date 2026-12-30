@@ -19,6 +19,7 @@ Live demo (read-only, one-click login): [faultline-demo.tolemak.pl](https://faul
 | --- | --- |
 | [docs/sentry-protocol.md](docs/sentry-protocol.md) | Which parts of the Sentry protocol work: endpoints, auth, compression, CORS, limits, stored data, scrubbing |
 | [docs/alerts.md](docs/alerts.md) | When Telegram alerts are sent, repeated, joined and dropped |
+| [docs/monitors.md](docs/monitors.md) | Cron monitors |
 | [docs/status-bar.md](docs/status-bar.md) | The shared `<tolemak-bar>` status bar: framework-free elements, theming, CSP, theme and language events |
 | [docs/plan.md](docs/plan.md) | The original plan: stack, protocol scope, domain, grouping, security, phases |
 | [docs/first-event.md](docs/first-event.md) | First event step by step |
