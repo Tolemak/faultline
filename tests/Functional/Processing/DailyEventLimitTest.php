@@ -9,10 +9,16 @@ use App\Entity\Project;
 use App\Maintenance\Purger;
 use App\Notification\IssueChange;
 use App\Notification\IssueNotifierInterface;
+use App\Processing\EventNormalizer;
+use App\Processing\EventRecorder;
+use App\Processing\IssueSummary;
+use App\Processing\RecordedEvent;
 use App\Query\DigestQuery;
 use App\Query\EventQuery;
 use App\Query\IssueQuery;
 use App\Query\ProjectOverviewQuery;
+use App\Repository\EventRepository;
+use App\Repository\IssueDailyCountRepository;
 use App\Repository\IssueRepository;
 use App\Repository\ProjectRepository;
 use App\Tests\Support\AdminFixtures;
@@ -21,6 +27,7 @@ use App\Tests\Support\NotifierSpy;
 use App\Tests\Support\ProjectFixtures;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
+use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\Clock\MockClock;
@@ -150,6 +157,56 @@ final class DailyEventLimitTest extends WebTestCase
         self::assertSame(0, $this->connection()->fetchOne('SELECT COUNT(*) FROM issue_skipped_count'));
     }
 
+    public function testPurgeKeepsAnIssueThatGetsAnEventAfterItWasSelected(): void
+    {
+        $this->boot(1);
+        $this->seed('2026-09-01 08:00');
+        $connection = $this->connection();
+        $racing = $this->createStub(Connection::class);
+        $racing->method('transactional')->willReturnCallback($connection->transactional(...));
+        $racing->method('executeStatement')->willReturnCallback($connection->executeStatement(...));
+        $racing->method('fetchFirstColumn')->willReturnCallback(function (string $sql, array $params) use ($connection): array {
+            $ids = $connection->fetchFirstColumn($sql, $params);
+            self::assertSame([$this->issue()->getId()], $ids);
+            $this->seed('2026-10-05 11:59');
+
+            return $ids;
+        });
+
+        self::assertSame(0, $this->purge('2026-10-05 12:00:00 UTC', $racing));
+        self::assertSame(['2026-10-05 11:59:00'], $this->storedEvents());
+    }
+
+    #[TestWith([false], 'open issue')]
+    #[TestWith([true], 'resolved issue')]
+    public function testDoesNotCountAnEventStoredByAnotherWorkerAfterTheFirstCheck(bool $resolved): void
+    {
+        $this->boot(2);
+        $issues = self::getContainer()->get(IssueRepository::class);
+        $recorder = $this->recorder($issues);
+        $this->record($recorder, 'a0000000000000000000000000000001', '2026-09-27 10:00');
+        if ($resolved) {
+            $this->issue()->resolve(new \DateTimeImmutable('2026-09-27 11:00'));
+            self::getContainer()->get(EntityManagerInterface::class)->flush();
+        }
+
+        $racing = $this->createStub(IssueRepository::class);
+        $racing->method('lock')->willReturnCallback($issues->lock(...));
+        $racing->method('incrementEventCount')->willReturnCallback($issues->incrementEventCount(...));
+        $racing->method('findOneByFingerprint')->willReturnCallback(function (Project $project, string $fingerprint) use ($issues, $recorder): ?Issue {
+            self::assertNotNull($this->record($recorder, 'a0000000000000000000000000000002', '2026-09-27 12:00'));
+
+            return $issues->findOneByFingerprint($project, $fingerprint);
+        });
+        $duplicate = $this->record($this->recorder($racing), 'a0000000000000000000000000000002', '2026-09-27 12:00');
+
+        self::assertSame($resolved ? IssueChange::Regression : null, $duplicate?->change);
+        self::assertSame(['2026-09-27 10:00:00', '2026-09-27 12:00:00'], $this->storedEvents());
+        self::assertSame(2, $this->connection()->fetchOne('SELECT event_count FROM issue'));
+        self::assertSame(2, $this->connection()->fetchOne('SELECT count FROM issue_daily_count'));
+        self::assertSame(0, $this->connection()->fetchOne('SELECT COUNT(*) FROM issue_skipped_count'));
+    }
+
     public function testPagesSayThatStoredEventsAreASample(): void
     {
         $this->boot(1);
@@ -186,9 +243,24 @@ final class DailyEventLimitTest extends WebTestCase
         self::seedEvent(self::getContainer(), $this->project, ['message' => 'Loop'], new \DateTimeImmutable($receivedAt));
     }
 
-    private function purge(string $now): int
+    private function recorder(IssueRepository $issues): EventRecorder
     {
-        return (new Purger(self::getContainer()->get(ProjectRepository::class), $this->connection(), new MockClock($now)))->purge()->issues;
+        $container = self::getContainer();
+
+        return new EventRecorder($container->get(EntityManagerInterface::class), $issues, $container->get(EventRepository::class), $container->get(IssueDailyCountRepository::class), 2);
+    }
+
+    private function record(EventRecorder $recorder, string $eventId, string $receivedAt): ?RecordedEvent
+    {
+        $at = new \DateTimeImmutable($receivedAt);
+        $event = (new EventNormalizer())->normalize($eventId, ['message' => 'Loop'], $at);
+
+        return $recorder->record($this->project, $event, 'loop', IssueSummary::of($event), $at);
+    }
+
+    private function purge(string $now, ?Connection $connection = null): int
+    {
+        return (new Purger(self::getContainer()->get(ProjectRepository::class), $connection ?? $this->connection(), new MockClock($now)))->purge()->issues;
     }
 
     private function issue(): Issue

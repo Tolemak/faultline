@@ -30,6 +30,20 @@ class IssueRepository extends ServiceEntityRepository
         return $this->findOneBy(['project' => $project, 'fingerprint' => $fingerprint]);
     }
 
+    /**
+     * Locks the issue until the transaction ends and loads its current state.
+     * NO KEY UPDATE still blocks every other update of the row, but not the foreign key check of an inserted event, which could end in a deadlock.
+     */
+    public function lock(Issue $issue): void
+    {
+        $this->getEntityManager()->getConnection()->fetchOne(
+            'SELECT id FROM issue WHERE id = :issue FOR NO KEY UPDATE',
+            ['issue' => $issue->getId()],
+            ['issue' => ParameterType::INTEGER],
+        );
+        $this->getEntityManager()->refresh($issue);
+    }
+
     public function incrementEventCount(Issue $issue): void
     {
         $this->getEntityManager()->getConnection()->executeStatement(

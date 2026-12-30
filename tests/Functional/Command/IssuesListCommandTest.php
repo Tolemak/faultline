@@ -7,6 +7,7 @@ namespace App\Tests\Functional\Command;
 use App\Command\IssuesListCommand;
 use App\Tests\Support\EventSeeder;
 use App\Tests\Support\ProjectFixtures;
+use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Console\Command\Command;
@@ -30,6 +31,20 @@ final class IssuesListCommandTest extends KernelTestCase
         self::assertSame('shop', $rows[0]['project']);
         self::assertSame(['project', 'id', 'title', 'culprit', 'level', 'firstSeen', 'lastSeen', 'events', 'status'], array_keys($rows[0]));
         self::assertStringNotContainsString('secret', $tester->getDisplay());
+    }
+
+    #[TestWith([false], 'plain')]
+    #[TestWith([true], 'decorated')]
+    public function testJsonKeepsMarkupInTitles(bool $decorated): void
+    {
+        $tester = $this->seededTester();
+        $container = self::getContainer();
+        $title = '<error>Disk</error> <info>full</info> \<comment>';
+        self::seedEvent($container, self::createProject($container, 'Markup'), ['message' => $title]);
+
+        $tester->execute(['--project' => 'markup', '--format' => 'json'], ['decorated' => $decorated]);
+
+        self::assertSame([$title], array_column(self::rows($tester), 'title'));
     }
 
     public function testFiltersByProjectSinceStatusAndLimit(): void

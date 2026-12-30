@@ -95,7 +95,7 @@ final class IssuesListCommand extends Command
         $rows = array_map(self::row(...), $this->issues->findForListing($project, $since, (bool) $input->getOption('new'), $status, $limit));
 
         if ('json' === $format) {
-            $output->writeln(json_encode($rows, \JSON_THROW_ON_ERROR | \JSON_PRETTY_PRINT | \JSON_UNESCAPED_SLASHES | \JSON_UNESCAPED_UNICODE));
+            $output->writeln(json_encode($rows, \JSON_THROW_ON_ERROR | \JSON_PRETTY_PRINT | \JSON_UNESCAPED_SLASHES | \JSON_UNESCAPED_UNICODE), OutputInterface::OUTPUT_RAW);
 
             return Command::SUCCESS;
         }
