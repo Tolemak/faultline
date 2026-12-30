@@ -6,12 +6,8 @@ namespace App\Ingest\Envelope;
 
 final readonly class EnvelopeItem
 {
-    /**
-     * @param array<mixed> $headers
-     */
     public function __construct(
         public string $type,
-        public array $headers,
         public string $payload,
     ) {
     }

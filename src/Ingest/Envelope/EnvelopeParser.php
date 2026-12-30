@@ -38,7 +38,7 @@ final readonly class EnvelopeParser
                 throw IngestException::invalidPayload('Envelope item type is missing.');
             }
 
-            $items[] = new EnvelopeItem($type, $itemHeaders, $this->readPayload($body, $position, $itemHeaders['length'] ?? null));
+            $items[] = new EnvelopeItem($type, $this->readPayload($body, $position, $itemHeaders['length'] ?? null));
 
             if (\count($items) > $this->maxItems) {
                 throw IngestException::invalidPayload('Too many envelope items.');

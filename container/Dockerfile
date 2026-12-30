@@ -2,7 +2,7 @@ FROM php:8.5-apache-trixie@sha256:482f5e761acf3dae9115046094165205ec33f6492de9d0
 
 COPY --from=mlocati/php-extension-installer:2@sha256:584fcc217b94a10187367552f6571cd8680ee4bf22bd752f1087a7d55e35e7de /usr/bin/install-php-extensions /usr/local/bin/
 
-RUN install-php-extensions pdo_pgsql intl opcache \
+RUN install-php-extensions pdo_pgsql intl opcache pcntl \
     && a2enmod headers expires \
     && a2dismod -f autoindex negotiation status \
     && rm -rf /var/www/html

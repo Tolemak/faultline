@@ -8,6 +8,7 @@ use App\Ingest\IngestException;
 use App\Ingest\JsonDecoder;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Process\PhpProcess;
 
 final class JsonDecoderTest extends TestCase
 {
@@ -61,5 +62,106 @@ final class JsonDecoderTest extends TestCase
         $this->expectExceptionMessage('Too many JSON elements.');
 
         $decoder->decodeObject('{"a":[1,2,3,4]}');
+    }
+
+    /**
+     * @return iterable<string, array{string, int}>
+     */
+    public static function documentsWithinTheLimit(): iterable
+    {
+        yield 'empty containers' => ['{"a":[],"b":{},"c":[],"d":{}}', 4];
+        yield 'brackets and commas in strings' => ['{"a":"'.str_repeat('[{,', 50).'"}', 1];
+        yield 'escaped quotes' => ['{"a":"'.str_repeat('\"[{,', 50).'"}', 1];
+        yield 'escaped backslashes' => ['{"a\\\\":"\\\\","b":"\\\\\"'.str_repeat(',', 50).'"}', 2];
+    }
+
+    #[DataProvider('documentsWithinTheLimit')]
+    public function testCountsOnlyTokensOutsideStrings(string $json, int $elements): void
+    {
+        self::assertCount($elements, (new JsonDecoder(8, 4))->decodeObject($json));
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function documentsBeyondTheLimit(): iterable
+    {
+        yield 'after an escaped backslash' => ['{"a":"\\\\","b":['.str_repeat('[],', 50).'[]]}', 'Too many JSON elements.'];
+        yield 'after an escaped quote' => ['{"a":"\"","b":['.str_repeat('[],', 50).'[]]}', 'Too many JSON elements.'];
+        yield 'with a lone surrogate' => ['{"a":"\ud83d","b":['.str_repeat('[],', 50).'[]]}', 'Too many JSON elements.'];
+        yield 'invalid syntax' => ['{"a":['.str_repeat('0,', 50), 'Invalid JSON: Syntax error'];
+        yield 'too deep' => [str_repeat('[', 50), 'Invalid JSON: Maximum stack depth exceeded'];
+    }
+
+    #[DataProvider('documentsBeyondTheLimit')]
+    public function testRejectsTooManyTokens(string $json, string $message): void
+    {
+        $this->expectException(IngestException::class);
+        $this->expectExceptionMessage($message);
+
+        (new JsonDecoder(8, 4))->decodeObject($json);
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function megabyteBodies(): iterable
+    {
+        $arrays = self::nested('[', ']', 8500);
+        $objects = self::nested('{"a":', '}', 491);
+        $largest = '{"r":['.$objects.str_repeat(',0', 47).',"';
+
+        yield 'nested arrays' => ['['.$arrays.']', 'Too many JSON elements.'];
+        yield 'nested arrays in an object' => ['{"a":['.$arrays.']}', 'Too many JSON elements.'];
+        yield 'nested arrays after escapes' => ['{"\"[":"\\\\","a":['.$arrays.']}', 'Too many JSON elements.'];
+        yield 'largest accepted body' => [$largest.str_repeat('x', 1_048_576 - \strlen($largest) - 3).'"]}', '30000'];
+        yield 'most brackets and commas accepted' => ['{"a":['.str_repeat('[],', 29_998).'[]]}', '30000'];
+    }
+
+    #[DataProvider('megabyteBodies')]
+    public function testStaysWithinTheWebMemoryLimit(string $json, string $output): void
+    {
+        self::assertLessThanOrEqual(1_048_576, \strlen($json));
+        $process = $this->decodeInProcess($json, 'count((new App\Ingest\JsonDecoder(64, 30000))->decodeObject($body), COUNT_RECURSIVE)');
+
+        self::assertSame(0, $process->getExitCode(), substr($process->getOutput().$process->getErrorOutput(), -500));
+        self::assertSame($output, $process->getOutput());
+    }
+
+    public function testEnvelopeItemHeadersStayWithinTheWebMemoryLimit(): void
+    {
+        $body = "{}\n".str_repeat('{"type":"session","a":['.self::nested('[', ']', 480)."]}\n\n", 17);
+        self::assertLessThanOrEqual(1_048_576, \strlen($body));
+        $process = $this->decodeInProcess($body, 'count((new App\Ingest\Envelope\EnvelopeParser(new App\Ingest\JsonDecoder(64, 30000), 100))->parse($body)->items)');
+
+        self::assertSame(0, $process->getExitCode(), substr($process->getOutput().$process->getErrorOutput(), -500));
+        self::assertSame('17', $process->getOutput());
+    }
+
+    private static function nested(string $open, string $close, int $count): string
+    {
+        $value = str_repeat($open, 60).'0'.str_repeat($close, 60);
+
+        return str_repeat($value.',', $count - 1).$value;
+    }
+
+    private function decodeInProcess(string $body, string $expression): PhpProcess
+    {
+        $autoload = var_export(\dirname(__DIR__, 3).'/vendor/autoload.php', true);
+        $gzip = var_export(base64_encode((string) gzencode($body)), true);
+        $process = new PhpProcess(<<<PHP
+            <?php
+            ini_set('memory_limit', '96M');
+            require $autoload;
+            try {
+                \$body = (new App\\Ingest\\BodyDecoder(1048576, 1048576))->decode(base64_decode($gzip), 'gzip');
+                echo $expression;
+            } catch (App\\Ingest\\IngestException \$e) {
+                echo \$e->getMessage();
+            }
+            PHP, timeout: 60);
+        $process->run();
+
+        return $process;
     }
 }
