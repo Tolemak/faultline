@@ -67,7 +67,7 @@ docker compose -f container/compose.yaml exec -T worker php bin/console faultlin
 
 ## Integracje
 
-- Telegram: ustaw `TELEGRAM_BOT_TOKEN` i `TELEGRAM_CHAT_ID`, żeby dostawać nowe problemy i regresje, najwyżej jedną wiadomość na problem na godzinę; awarie, podsumowania i powtórki opisują [Alerty Telegram](docs/alerts.pl.md). Zdarzenie sprzed kliknięcia „Rozwiąż” nie jest regresją, nawet gdy dotrze później. Zegary klientów bywają niedokładne, więc zdarzenie, które dotrze później i ma datę najwyżej 5 minut sprzed „Rozwiąż”, nadal otwiera problem ponownie.
+- Telegram: ustaw `TELEGRAM_BOT_TOKEN` i `TELEGRAM_CHAT_ID`, żeby dostawać nowe problemy i regresje, najwyżej jedną wiadomość na problem na godzinę; awarie, podsumowania, powtórki i to, co jest regresją, opisują [Alerty Telegram](docs/alerts.pl.md).
 - Digest: ustaw `DIGEST_TOKEN` (min. 32 znaki) i wołaj `GET /api/digest` z nagłówkiem `Authorization: Bearer <token>`. Obejmuje to, co Faultline odebrał w ciągu ostatnich 24 godzin, także zdarzenia, które zaszły wcześniej. Pusty lub krótszy token wyłącza endpoint (404); limit wynosi 10 żądań na minutę na IP (429).
 
 ## Testy

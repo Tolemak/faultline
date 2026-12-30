@@ -30,7 +30,8 @@ final class WaitingAlerts
     public function __invoke(WorkerRunningEvent $event): void
     {
         $now = $this->clock->now()->getTimestamp();
-        if ($now - $this->checkedAt < self::INTERVAL_SECONDS) {
+        $elapsed = $now - $this->checkedAt;
+        if ($elapsed >= 0 && $elapsed < self::INTERVAL_SECONDS) {
             return;
         }
         $this->checkedAt = $now;

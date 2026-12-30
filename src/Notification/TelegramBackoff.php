@@ -27,26 +27,62 @@ final readonly class TelegramBackoff
         return $this->state()['until'] > $this->clock->now()->getTimestamp();
     }
 
+    /**
+     * Keeps the later end when a pause is already running.
+     */
     public function start(?int $retryAfter): void
     {
-        $failures = $this->state()['failures'] + 1;
-        $delay = $retryAfter ?? min(self::MAX_DELAY_SECONDS, self::FIRST_DELAY_SECONDS * 2 ** min($failures - 1, 4));
+        $state = $this->state();
+        $now = $this->clock->now()->getTimestamp();
+        ++$state['failures'];
+        $delay = $retryAfter ?? min(self::MAX_DELAY_SECONDS, self::FIRST_DELAY_SECONDS * 2 ** min($state['failures'] - 1, 4));
 
-        $this->cache->save($this->cache->getItem(self::KEY)->set(['until' => $this->clock->now()->getTimestamp() + $delay, 'failures' => $failures]));
-    }
+        if ($now + $delay > $state['until']) {
+            $state['since'] = $now;
+            $state['until'] = $now + $delay;
+        }
 
-    public function reset(): void
-    {
-        $this->cache->deleteItem(self::KEY);
+        $this->save($state);
     }
 
     /**
-     * @return array{until: int, failures: int}
+     * Forgets the failures, but does not cut short a pause that another send started meanwhile.
+     */
+    public function reset(): void
+    {
+        $state = $this->state();
+        if ($state['until'] > $this->clock->now()->getTimestamp()) {
+            $this->save(['failures' => 0] + $state);
+        } else {
+            $this->cache->deleteItem(self::KEY);
+        }
+    }
+
+    /**
+     * A pause that starts in the future means that the clock went back: it is moved to start now, with the same length.
+     *
+     * @return array{since: int, until: int, failures: int}
      */
     private function state(): array
     {
         $item = $this->cache->getItem(self::KEY);
+        $state = $item->isHit() ? $item->get() : ['since' => 0, 'until' => 0, 'failures' => 0];
+        $now = $this->clock->now()->getTimestamp();
 
-        return $item->isHit() ? $item->get() : ['until' => 0, 'failures' => 0];
+        if ($state['since'] > $now) {
+            $state['until'] -= $state['since'] - $now;
+            $state['since'] = $now;
+            $this->save($state);
+        }
+
+        return $state;
+    }
+
+    /**
+     * @param array{since: int, until: int, failures: int} $state
+     */
+    private function save(array $state): void
+    {
+        $this->cache->save($this->cache->getItem(self::KEY)->set($state));
     }
 }

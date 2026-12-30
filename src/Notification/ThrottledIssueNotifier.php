@@ -45,17 +45,19 @@ final readonly class ThrottledIssueNotifier implements IssueNotifierInterface
         }
 
         $now = $this->clock->now();
-        $dropped = $this->issues->dropWaitingAlerts($now->modify(\sprintf('-%d seconds', self::MAX_AGE_SECONDS)), self::MAX_WAITING);
+        $notSince = $now->modify(\sprintf('-%d seconds', self::INTERVAL_SECONDS));
+        $lease = $now->modify(\sprintf('+%d seconds', self::LEASE_SECONDS));
+        $dropped = $this->issues->dropWaitingAlerts($now->modify(\sprintf('-%d seconds', self::MAX_AGE_SECONDS)), self::MAX_WAITING, $now, $notSince);
         if ($dropped > 0) {
             $this->logger->warning('Dropped {count} alerts that were too old or over the limit of waiting ones.', ['count' => $dropped]);
         }
 
-        [$issues, $possibleRepeat] = $this->claim($now);
+        [$issues, $possibleRepeat] = $this->claim($now, $notSince, $lease);
         if ([] === $issues) {
             return;
         }
 
-        $this->settle($issues, $this->inner->send($issues, $possibleRepeat), $now);
+        $this->settle($issues, $this->inner->send($issues, $possibleRepeat), $now, $lease);
     }
 
     /**
@@ -63,22 +65,20 @@ final readonly class ThrottledIssueNotifier implements IssueNotifierInterface
      *
      * @return array{list<Issue>, bool} the claimed issues and whether any of their alerts may have arrived already
      */
-    private function claim(\DateTimeImmutable $now): array
+    private function claim(\DateTimeImmutable $now, \DateTimeImmutable $notSince, \DateTimeImmutable $lease): array
     {
-        $notSince = $now->modify(\sprintf('-%d seconds', self::INTERVAL_SECONDS));
-        $until = $now->modify(\sprintf('+%d seconds', self::LEASE_SECONDS));
         $claimed = [];
         $possibleRepeat = false;
 
         foreach ($this->issues->findWaitingAlerts($now, $notSince) as $issue) {
-            $unconfirmed = $this->issues->claimAlert($issue, $now, $notSince, $until);
+            $unconfirmed = $this->issues->claimAlert($issue, $now, $notSince, $lease);
             if (null === $unconfirmed) {
                 continue;
             }
 
             if ($unconfirmed > 1) {
                 $this->logger->warning('Gave up the alert of issue {issue}: two sends left no result.', ['issue' => $issue->getId()]);
-                $this->issues->confirmAlert($issue, $now);
+                $this->issues->confirmAlert($issue, $now, $lease);
 
                 continue;
             }
@@ -93,13 +93,13 @@ final readonly class ThrottledIssueNotifier implements IssueNotifierInterface
     /**
      * @param list<Issue> $issues
      */
-    private function settle(array $issues, SendResult $result, \DateTimeImmutable $claimedAt): void
+    private function settle(array $issues, SendResult $result, \DateTimeImmutable $claimedAt, \DateTimeImmutable $lease): void
     {
         foreach ($issues as $issue) {
             match ($result->status) {
-                SendStatus::Sent => $this->issues->confirmAlert($issue, $claimedAt),
-                SendStatus::Failed => $this->issues->releaseAlert($issue, false),
-                SendStatus::Unknown => $this->issues->releaseAlert($issue, true),
+                SendStatus::Sent => $this->issues->confirmAlert($issue, $claimedAt, $lease),
+                SendStatus::Failed => $this->issues->releaseAlert($issue, $lease, false),
+                SendStatus::Unknown => $this->issues->releaseAlert($issue, $lease, true),
             };
         }
 

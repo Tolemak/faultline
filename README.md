@@ -67,7 +67,7 @@ See [console commands](docs/commands.md) for listing issues from the shell, proj
 
 ## Integrations
 
-- Telegram: set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` to get new issues and regressions, at most one message per issue per hour; see [Telegram alerts](docs/alerts.md) for outages, summaries and repeats. An event from before you clicked Resolve does not count as a regression, even when it arrives later. Client clocks can be wrong, so an event that arrives later and is dated at most 5 minutes before Resolve still reopens the issue.
+- Telegram: set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` to get new issues and regressions, at most one message per issue per hour; see [Telegram alerts](docs/alerts.md) for outages, summaries, repeats and what counts as a regression.
 - Digest: set `DIGEST_TOKEN` (32+ characters) and call `GET /api/digest` with `Authorization: Bearer <token>`. It covers what Faultline received in the last 24 hours, also events that happened earlier. Empty or shorter tokens disable the endpoint (404); requests are limited to 10 per minute per IP (429).
 
 ## Tests

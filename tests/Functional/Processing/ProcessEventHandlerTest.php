@@ -219,7 +219,7 @@ final class ProcessEventHandlerTest extends KernelTestCase
         $issue = $this->issues()[0];
         $now = new \DateTimeImmutable('2026-09-27 10:00');
         self::assertSame(0, $issues->claimAlert($issue, $now, $now, $now));
-        $issues->confirmAlert($issue, $now);
+        $issues->confirmAlert($issue, $now, $now);
         $this->entityManager->clear();
 
         $this->process('a0000000000000000000000000000001', $this->exceptionPayload());

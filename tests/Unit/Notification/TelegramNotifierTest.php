@@ -10,6 +10,7 @@ use App\Enum\Level;
 use App\Notification\SendStatus;
 use App\Notification\TelegramNotifier;
 use App\Tests\Support\LoggerSpy;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
@@ -88,11 +89,54 @@ final class TelegramNotifierTest extends TestCase
     public function testLogsRejectedRequests(): void
     {
         $logger = new LoggerSpy();
-        $client = new MockHttpClient(new MockResponse('{"ok":false}', ['http_code' => 400]));
+        $client = new MockHttpClient(new MockResponse('{"ok":false}', ['http_code' => 403]));
 
         self::assertSame(SendStatus::Failed, $this->notifier($client, '1:x', '-1', $logger)->send([$this->issue()])->status);
 
-        self::assertSame([['Telegram notification failed: {reason}', ['reason' => 'HTTP 400']]], $logger->records);
+        self::assertSame([['Telegram notification failed: {reason}', ['reason' => 'HTTP 403']]], $logger->records);
+    }
+
+    public function testASummaryOfLongNamesFitsInATelegramMessage(): void
+    {
+        $text = '';
+        $client = new MockHttpClient(static function (string $method, string $url, array $options) use (&$text): MockResponse {
+            $text = (string) json_decode((string) $options['body'], true, 8, \JSON_THROW_ON_ERROR)['text'];
+
+            return new MockResponse('{"ok":true}');
+        });
+        $urls = $this->createStub(UrlGeneratorInterface::class);
+        $urls->method('generate')->willReturn('https://errors.example.com/projects/'.str_repeat('s', 100).'/issues/999999999');
+        $project = new Project(str_repeat('<', 100), str_repeat('s', 100), str_repeat('a', 32), new \DateTimeImmutable());
+        $issues = array_fill(0, 40, new Issue($project, 'f', str_repeat('😀', 100), null, Level::Error, new \DateTimeImmutable()));
+
+        (new TelegramNotifier($client, $urls, new NullLogger(), '1:x', '-1'))->send($issues, true);
+
+        $visible = html_entity_decode(strip_tags($text), \ENT_QUOTES | \ENT_HTML5);
+        $length = \strlen(mb_convert_encoding($visible, 'UTF-16LE', 'UTF-8')) / 2;
+        $listed = substr_count($text, '<b>New issue</b>');
+        self::assertLessThanOrEqual(4096, $length);
+        self::assertGreaterThan(3500, $length);
+        self::assertStringStartsWith("<i>Possible repeat</i>\n<b>40 alerts</b>\n", $text);
+        self::assertStringEndsWith(\sprintf("\n…and %d more", 40 - $listed), $text);
+    }
+
+    #[TestWith([200, SendStatus::Sent])]
+    #[TestWith([400, SendStatus::Failed])]
+    public function testARefusedMessageIsReplacedByAShortNotice(int $second, SendStatus $expected): void
+    {
+        $bodies = [];
+        $client = new MockHttpClient(static function (string $method, string $url, array $options) use (&$bodies, $second): MockResponse {
+            $bodies[] = json_decode((string) $options['body'], true, 8, \JSON_THROW_ON_ERROR);
+
+            return new MockResponse('{}', ['http_code' => 1 === \count($bodies) ? 400 : $second]);
+        });
+
+        self::assertSame($expected, $this->notifier($client, '1:x', '-1')->send([$this->issue(), $this->issue()])->status);
+
+        self::assertCount(2, $bodies);
+        self::assertArrayNotHasKey('parse_mode', $bodies[1]);
+        self::assertStringStartsWith('Telegram refused the text of 2 alert(s).', $bodies[1]['text']);
+        self::assertStringNotContainsString('TypeError', $bodies[1]['text']);
     }
 
     private function notifier(MockHttpClient $client, string $token, string $chat, ?LoggerInterface $logger = null): TelegramNotifier

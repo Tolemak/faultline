@@ -81,15 +81,16 @@ class IssueRepository extends ServiceEntityRepository
 
     /**
      * Fails with null when another send took the alert, or it changed or stopped being due since it was read.
-     * A lease that ran out means a send without a result, which is counted here. Returns that count.
+     * A lease for the same event that ran out means a send without a result, which is counted here. Returns that count.
      */
     public function claimAlert(Issue $issue, \DateTimeImmutable $now, \DateTimeImmutable $notSince, \DateTimeImmutable $until): ?int
     {
         $unconfirmed = $this->getEntityManager()->getConnection()->fetchOne(
             <<<'SQL'
                 UPDATE issue
-                SET alert_unconfirmed = alert_unconfirmed + CASE WHEN alert_claimed_until IS NULL THEN 0 ELSE 1 END,
-                    alert_claimed_until = :until
+                SET alert_unconfirmed = alert_unconfirmed + CASE WHEN alert_claimed_until IS NOT NULL AND alert_claimed_event = pending_event_id THEN 1 ELSE 0 END,
+                    alert_claimed_until = :until,
+                    alert_claimed_event = pending_event_id
                 WHERE id = :issue AND status = 'unresolved' AND pending_event_id = :event
                     AND (last_notified_at IS NULL OR last_notified_at <= :notSince)
                     AND (alert_claimed_until IS NULL OR alert_claimed_until <= :now)
@@ -103,60 +104,69 @@ class IssueRepository extends ServiceEntityRepository
     }
 
     /**
+     * The delivery is recorded even when the lease ran out and another send holds the alert now, but only the own lease is ended.
      * Compares the event, so that a change recorded while the alert was being sent stays pending.
      * An alert that is given up is confirmed too, as it may have arrived.
      */
-    public function confirmAlert(Issue $issue, \DateTimeImmutable $sentAt): void
+    public function confirmAlert(Issue $issue, \DateTimeImmutable $sentAt, \DateTimeImmutable $lease): void
     {
         $this->getEntityManager()->getConnection()->executeStatement(
             <<<'SQL'
                 UPDATE issue
-                SET last_notified_at = :sentAt,
-                    alert_claimed_until = NULL,
+                SET last_notified_at = GREATEST(last_notified_at, :sentAt),
+                    alert_claimed_until = CASE WHEN alert_claimed_until = :lease AND alert_claimed_event = :event THEN NULL ELSE alert_claimed_until END,
                     alert_unconfirmed = CASE WHEN pending_event_id = :event THEN 0 ELSE alert_unconfirmed END,
                     pending_event_id = CASE WHEN pending_event_id = :event THEN NULL ELSE pending_event_id END
                 WHERE id = :issue
             SQL,
-            ['issue' => $issue->getId(), 'event' => $issue->getPendingEventId(), 'sentAt' => $sentAt],
-            ['issue' => ParameterType::INTEGER, 'sentAt' => Types::DATETIME_IMMUTABLE],
+            ['issue' => $issue->getId(), 'event' => $issue->getPendingEventId(), 'sentAt' => $sentAt, 'lease' => $lease],
+            ['issue' => ParameterType::INTEGER, 'sentAt' => Types::DATETIME_IMMUTABLE, 'lease' => Types::DATETIME_IMMUTABLE],
         );
     }
 
-    public function releaseAlert(Issue $issue, bool $mayHaveArrived): void
+    /**
+     * Does nothing once another send holds the alert.
+     */
+    public function releaseAlert(Issue $issue, \DateTimeImmutable $lease, bool $mayHaveArrived): void
     {
         $this->getEntityManager()->getConnection()->executeStatement(
             <<<'SQL'
                 UPDATE issue
                 SET alert_claimed_until = NULL,
                     alert_unconfirmed = CASE WHEN :arrived AND pending_event_id = :event THEN 1 ELSE alert_unconfirmed END
-                WHERE id = :issue
+                WHERE id = :issue AND alert_claimed_until = :lease AND alert_claimed_event = :event
             SQL,
-            ['issue' => $issue->getId(), 'event' => $issue->getPendingEventId(), 'arrived' => $mayHaveArrived],
-            ['issue' => ParameterType::INTEGER, 'arrived' => ParameterType::BOOLEAN],
+            ['issue' => $issue->getId(), 'event' => $issue->getPendingEventId(), 'lease' => $lease, 'arrived' => $mayHaveArrived],
+            ['issue' => ParameterType::INTEGER, 'lease' => Types::DATETIME_IMMUTABLE, 'arrived' => ParameterType::BOOLEAN],
         );
     }
 
     /**
-     * Drops the pending alerts that began to wait before $before and all but the newest $keep of the others. Returns how many.
+     * Drops those of the due alerts that began to wait before $before and all but the newest $keep of the others. Returns how many.
+     * An alert with a running lease or held by the hourly limit is not due. The outer conditions are checked again on a row
+     * that another transaction changes meanwhile, which the subquery is not.
      */
-    public function dropWaitingAlerts(\DateTimeImmutable $before, int $keep): int
+    public function dropWaitingAlerts(\DateTimeImmutable $before, int $keep, \DateTimeImmutable $now, \DateTimeImmutable $notSince): int
     {
         return (int) $this->getEntityManager()->getConnection()->executeStatement(
             <<<'SQL'
                 UPDATE issue
                 SET pending_event_id = NULL, alert_claimed_until = NULL, alert_unconfirmed = 0
-                WHERE id IN (
-                    SELECT id FROM (
-                        SELECT id, COALESCE(regressed_at, first_received_at) AS since,
-                            ROW_NUMBER() OVER (ORDER BY COALESCE(regressed_at, first_received_at) DESC, id DESC) AS position
-                        FROM issue
-                        WHERE status = 'unresolved' AND pending_event_id IS NOT NULL
-                    ) waiting
-                    WHERE since < :before OR position > :keep
-                )
+                FROM (
+                    SELECT id, pending_event_id AS event, COALESCE(regressed_at, first_received_at) AS since,
+                        ROW_NUMBER() OVER (ORDER BY COALESCE(regressed_at, first_received_at) DESC, id DESC) AS position
+                    FROM issue
+                    WHERE status = 'unresolved' AND pending_event_id IS NOT NULL
+                        AND (last_notified_at IS NULL OR last_notified_at <= :notSince)
+                        AND (alert_claimed_until IS NULL OR alert_claimed_until <= :now)
+                ) due
+                WHERE issue.id = due.id AND (due.since < :before OR due.position > :keep)
+                    AND issue.status = 'unresolved' AND issue.pending_event_id = due.event
+                    AND (issue.last_notified_at IS NULL OR issue.last_notified_at <= :notSince)
+                    AND (issue.alert_claimed_until IS NULL OR issue.alert_claimed_until <= :now)
             SQL,
-            ['before' => $before, 'keep' => $keep],
-            ['before' => Types::DATETIME_IMMUTABLE, 'keep' => ParameterType::INTEGER],
+            ['before' => $before, 'keep' => $keep, 'now' => $now, 'notSince' => $notSince],
+            ['before' => Types::DATETIME_IMMUTABLE, 'keep' => ParameterType::INTEGER, 'now' => Types::DATETIME_IMMUTABLE, 'notSince' => Types::DATETIME_IMMUTABLE],
         );
     }
 

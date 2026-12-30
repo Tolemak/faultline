@@ -14,6 +14,7 @@ use Doctrine\ORM\Mapping as ORM;
 #[ORM\Table(name: 'issue')]
 #[ORM\UniqueConstraint(name: 'issue_project_fingerprint', columns: ['project_id', 'fingerprint'])]
 #[ORM\Index(name: 'issue_project_status_last_seen', columns: ['project_id', 'status', 'last_seen'])]
+#[ORM\Index(name: 'issue_waiting_alert', columns: ['id'], options: ['where' => "((pending_event_id IS NOT NULL) AND ((status)::text = 'unresolved'::text))"])]
 class Issue
 {
     public const int TITLE_LENGTH = 255;
@@ -75,10 +76,16 @@ class Issue
     private ?string $pendingEventId;
 
     /**
-     * The lease of the send in progress. A send that stores its result clears it.
+     * The lease of the send in progress. A send that stores its result clears it, a new change leaves it running.
      */
     #[ORM\Column(nullable: true)]
     private ?\DateTimeImmutable $alertClaimedUntil = null;
+
+    /**
+     * The event the lease was taken for.
+     */
+    #[ORM\Column(length: 32, nullable: true)]
+    private ?string $alertClaimedEvent = null;
 
     /**
      * Sends of the pending alert that may have reached Telegram without a result.
@@ -177,7 +184,6 @@ class Issue
     public function awaitAlert(string $eventId): void
     {
         $this->pendingEventId = $eventId;
-        $this->alertClaimedUntil = null;
         $this->alertUnconfirmed = 0;
     }
 
@@ -202,7 +208,6 @@ class Issue
             $this->status = IssueStatus::Unresolved;
             $this->regressedAt = $receivedAt;
             $this->pendingEventId = $eventId;
-            $this->alertClaimedUntil = null;
             $this->alertUnconfirmed = 0;
 
             return true;

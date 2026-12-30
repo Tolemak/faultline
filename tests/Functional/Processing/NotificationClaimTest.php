@@ -250,6 +250,113 @@ final class NotificationClaimTest extends KernelTestCase
         self::assertEquals($this->clock->now(), $this->load()->getLastNotifiedAt());
     }
 
+    #[TestWith([200], 'its send succeeded')]
+    #[TestWith([500], 'its send failed')]
+    public function testAWorkerWhoseLeaseRanOutLeavesTheNextLeaseAlone(int $status): void
+    {
+        $next = null;
+        $this->notifier($this->telegram(function () use (&$next, $status): MockResponse {
+            $this->clock->modify('+61 seconds');
+            $issue = $this->load();
+            $now = $this->clock->now();
+            $next = $now->modify('+60 seconds');
+            self::assertSame(1, $this->issues->claimAlert($issue, $now, $now->modify('-1 hour'), $next));
+
+            return new MockResponse('', ['http_code' => $status]);
+        }))->flush();
+
+        self::assertEquals($next, $this->column('alert_claimed_until'));
+        self::assertSame(200 === $status, null === $this->load()->getPendingEventId());
+    }
+
+    public function testARegressionDuringASendWaitsForTheLeaseAndTheHourlyLimit(): void
+    {
+        $second = $this->notifier($this->telegram());
+        $first = $this->notifier($this->telegram(function () use ($second): MockResponse {
+            $this->regress();
+            $second->flush();
+
+            return new MockResponse('{"ok":true}');
+        }));
+
+        $first->flush();
+        $this->clock->modify('+59 minutes');
+        $second->flush();
+        self::assertSame(1, $this->sent());
+
+        $this->clock->modify('+1 minute');
+        $second->flush();
+        self::assertSame(2, $this->sent());
+        self::assertStringStartsWith('<b>Regression</b>', $this->texts[1]);
+    }
+
+    public function testASendKilledForTheOldChangeDoesNotMarkTheNewOne(): void
+    {
+        $this->sendAndDie();
+        $this->regress();
+        $this->clock->modify('+2 minutes');
+
+        $this->notifier($this->telegram())->flush();
+
+        self::assertStringStartsWith('<b>Regression</b>', $this->texts[1] ?? '');
+    }
+
+    public function testAlertsBeingSentOrHeldByTheHourlyLimitAreNotDropped(): void
+    {
+        $this->notifier($this->telegram())->flush();
+        $this->clock->modify('+10 minutes');
+        $held = $this->regress()->getPendingEventId();
+        $this->seed('Leased');
+        $this->seed('Due');
+        $now = $this->clock->now();
+        $notSince = $now->modify('-1 hour');
+        [, $leased] = $this->issues->findBy([], ['id' => 'ASC']);
+        self::assertSame(0, $this->issues->claimAlert($leased, $now, $notSince, $now->modify('+60 seconds')));
+
+        self::assertSame(1, $this->issues->dropWaitingAlerts($now->modify('+1 day'), 0, $now, $notSince));
+
+        self::assertSame($held, $this->load()->getPendingEventId());
+        self::assertSame(1, $this->issues->count(['pendingEventId' => null]));
+    }
+
+    public function testAParallelSendDoesNotCutRetryAfterShort(): void
+    {
+        $limited = new TelegramBackoff($this->cache, $this->clock);
+        $other = new TelegramBackoff($this->cache, $this->clock);
+        $limited->start(300);
+        $other->start(null);
+        $other->reset();
+
+        $this->clock->modify('+299 seconds');
+        self::assertTrue($other->isActive());
+        $this->clock->modify('+1 second');
+        self::assertFalse($other->isActive());
+    }
+
+    public function testAClockSetBackDoesNotStretchThePause(): void
+    {
+        $backoff = new TelegramBackoff($this->cache, $this->clock);
+        $backoff->start(300);
+        $this->clock->modify('-1 day');
+
+        self::assertTrue($backoff->isActive());
+        $this->clock->modify('+300 seconds');
+        self::assertFalse($backoff->isActive());
+    }
+
+    public function testAClockSetBackDoesNotStopTheWorkerFromLooking(): void
+    {
+        $listener = new WaitingAlerts($this->notifier($this->telegram()), $this->clock, new NullLogger());
+        $event = new WorkerRunningEvent(new Worker(['async' => new InMemoryTransport()], $this->createStub(MessageBusInterface::class)), true);
+        $listener($event);
+        $this->clock->modify('-1 day');
+        $this->seed('Another');
+
+        $listener($event);
+
+        self::assertSame(2, $this->sent());
+    }
+
     public function testAnotherWorkerSkipsWhileTheFirstIsStillSending(): void
     {
         $second = $this->notifier($this->telegram());
@@ -305,6 +412,13 @@ final class NotificationClaimTest extends KernelTestCase
         (new RetryNotificationHandler())($message);
 
         self::assertSame([], $this->texts);
+    }
+
+    private function column(string $name): ?\DateTimeImmutable
+    {
+        $value = self::getContainer()->get(EntityManagerInterface::class)->getConnection()->fetchOne('SELECT '.$name.' FROM issue ORDER BY id LIMIT 1');
+
+        return \is_string($value) ? new \DateTimeImmutable($value) : null;
     }
 
     /**
