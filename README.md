@@ -49,7 +49,7 @@ Run `container/deploy.sh` from the repository root: it pulls, builds `web`, migr
 Before an update with a database migration, stop the worker: `docker compose -f container/compose.yaml stop worker`. The script does not do it, and an alert that a worker with the old code did not send in time may be lost. Events wait in the queue until the script starts the new worker.
 
 - `web` maps the loopback port to Apache on port 80. Its health check requests `GET /health`.
-- `worker` uses the same image as `www-data`. It runs `messenger:consume async` with a 3600-second time limit and a memory limit of 48 MiB by default. Docker restarts it on exit. Every 30 seconds, `php bin/console faultline:worker:health` checks for a heartbeat no more than 90 seconds old. An unhealthy status alone does not restart the container.
+- `worker` uses the same image as `www-data`. It runs `messenger:consume async` with a 3600-second time limit and a memory limit of 48 MiB by default. Docker restarts it on exit. On stop it gets `SIGTERM` and has 30 seconds to finish the current message. Every 30 seconds, `php bin/console faultline:worker:health` checks for a heartbeat no more than 90 seconds old. An unhealthy status alone does not restart the container.
 - `db` runs PostgreSQL 18 with the `db_data` volume and a `pg_isready` health check. See `container/compose.yaml` for resource limits.
 
 After checks pass on `main`, CI publishes `ghcr.io/tolemak/faultline:<commit sha>` and `:latest` with signed build provenance. This separate image uses `container/Dockerfile.runtime` and runs Apache as a non-root user on port 8080. CI never connects to the server.
