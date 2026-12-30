@@ -104,6 +104,27 @@ final class IssueShowCommandTest extends KernelTestCase
         self::assertStringNotContainsString('abc123', $this->display());
     }
 
+    public function testFiltersSecretsAndLoginsInMessagesTitlesAndFrames(): void
+    {
+        $secret = implode('-', ['synthetic', 'value', '42']);
+        $this->seed([
+            'message' => "Sent Authorization: Bearer $secret",
+            'transaction' => "https://app:$secret@example.invalid/pay",
+            'exception' => ['values' => [['type' => 'HttpError', 'value' => "GET https://example.invalid/?token=$secret failed", 'stacktrace' => ['frames' => [
+                ['filename' => "https://app:$secret@example.invalid/app.js", 'function' => 'run', 'lineno' => 1, 'in_app' => true],
+            ]]]]],
+        ]);
+
+        $brief = $this->brief();
+
+        self::assertSame('HttpError: GET https://example.invalid/?token=[filtered] failed', $brief['title']);
+        self::assertSame('https://example.invalid/pay', $brief['culprit']);
+        self::assertSame('Sent Authorization: [filtered]', $brief['message']);
+        self::assertSame('GET https://example.invalid/?token=[filtered] failed', $brief['exceptions'][0]['message']);
+        self::assertSame('https://example.invalid/app.js', $brief['exceptions'][0]['frames'][0]['file']);
+        self::assertStringNotContainsString($secret, $this->display());
+    }
+
     public function testKeepsTheSizeLimitInBothFormats(): void
     {
         $frames = [];

@@ -6,7 +6,6 @@ namespace App\Query;
 
 use App\Entity\Event;
 use App\Entity\Issue;
-use App\Processing\Scrubber;
 use App\Repository\IssueRepository;
 use Doctrine\DBAL\Connection;
 
@@ -27,11 +26,12 @@ final readonly class IssueBriefQuery
         private IssueRepository $issues,
         private EventQuery $events,
         private Connection $connection,
-        private Scrubber $scrubber,
     ) {
     }
 
     /**
+     * Returns the texts as stored; IssueBriefFormatter masks all of them before they are printed.
+     *
      * @return Brief|null
      */
     public function find(int $id): ?array
@@ -52,8 +52,8 @@ final readonly class IssueBriefQuery
         return [
             'id' => $id,
             'project' => $issue->getProject()->getSlug(),
-            'title' => $this->scrubber->scrubString($issue->getTitle()),
-            'culprit' => null === $issue->getCulprit() ? null : $this->scrubber->scrubUrl($issue->getCulprit()),
+            'title' => $issue->getTitle(),
+            'culprit' => $issue->getCulprit(),
             'level' => $issue->getLevel()->value,
             'status' => $issue->getStatus()->value,
             'events' => $issue->getEventCount(),
@@ -69,8 +69,8 @@ final readonly class IssueBriefQuery
                 'release' => $event->getRelease(),
                 'environment' => $event->getEnvironment(),
             ],
-            'message' => $this->text($event?->getMessage()),
-            'exceptions' => null === $event ? [] : array_map($this->exception(...), array_reverse($event->getException())),
+            'message' => $event?->getMessage(),
+            'exceptions' => null === $event ? [] : array_map(self::exception(...), array_reverse($event->getException())),
             'notPrinted' => null === $event ? [] : self::notPrinted($event),
             'tags' => $this->tags($issue),
             'cut' => ['older releases' => $olderReleases, 'older environments' => $olderEnvironments],
@@ -102,7 +102,7 @@ final readonly class IssueBriefQuery
      *
      * @return ExceptionBrief
      */
-    private function exception(array $exception): array
+    private static function exception(array $exception): array
     {
         /** @var list<array<string, mixed>> $stored */
         $stored = $exception['frames'] ?? [];
@@ -111,10 +111,10 @@ final readonly class IssueBriefQuery
         $shown = [] === $inApp ? $frames : $inApp;
 
         return [
-            'type' => $this->text($exception['type'] ?? null),
-            'message' => $this->text($exception['value'] ?? null),
+            'type' => self::text($exception['type'] ?? null),
+            'message' => self::text($exception['value'] ?? null),
             'inAppOnly' => [] !== $inApp,
-            'frames' => array_map($this->frame(...), $shown),
+            'frames' => array_map(self::frame(...), $shown),
             'framesLeftOut' => \count($frames) - \count($shown),
         ];
     }
@@ -124,22 +124,21 @@ final readonly class IssueBriefQuery
      *
      * @return Frame
      */
-    private function frame(array $frame): array
+    private static function frame(array $frame): array
     {
-        $file = $frame['filename'] ?? $frame['abs_path'] ?? $frame['module'] ?? null;
         $line = $frame['lineno'] ?? null;
         $column = $frame['colno'] ?? null;
-        $code = $this->text($frame['context_line'] ?? null);
+        $code = self::text($frame['context_line'] ?? null);
 
         return [
-            'file' => \is_string($file) ? $this->scrubber->scrubUrl($file) : '?',
+            'file' => self::text($frame['filename'] ?? $frame['abs_path'] ?? $frame['module'] ?? null) ?? '?',
             'line' => \is_int($line) ? $line : null,
             'column' => \is_int($column) ? $column : null,
-            'function' => $this->text($frame['function'] ?? null),
+            'function' => self::text($frame['function'] ?? null),
             'source' => null === $code ? null : [
-                'before' => $this->lines($frame['pre_context'] ?? null),
+                'before' => self::lines($frame['pre_context'] ?? null),
                 'line' => $code,
-                'after' => $this->lines($frame['post_context'] ?? null),
+                'after' => self::lines($frame['post_context'] ?? null),
             ],
         ];
     }
@@ -147,14 +146,14 @@ final readonly class IssueBriefQuery
     /**
      * @return list<string>
      */
-    private function lines(mixed $lines): array
+    private static function lines(mixed $lines): array
     {
-        return \is_array($lines) ? array_map(fn (mixed $line): string => $this->text($line) ?? '', array_values($lines)) : [];
+        return \is_array($lines) ? array_map(static fn (mixed $line): string => self::text($line) ?? '', array_values($lines)) : [];
     }
 
-    private function text(mixed $value): ?string
+    private static function text(mixed $value): ?string
     {
-        return \is_string($value) ? $this->scrubber->scrubString($value) : null;
+        return \is_string($value) ? $value : null;
     }
 
     /**
@@ -167,7 +166,7 @@ final readonly class IssueBriefQuery
             $tags[] = [
                 'key' => (string) $key,
                 'values' => array_map(
-                    fn (array $item): array => ['value' => $this->scrubber->scrubString($item['value']), 'count' => $item['count']],
+                    static fn (array $item): array => ['value' => $item['value'], 'count' => $item['count']],
                     \array_slice($values, 0, self::TAG_VALUES),
                 ),
             ];

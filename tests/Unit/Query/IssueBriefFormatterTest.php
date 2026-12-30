@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Query;
 
+use App\Processing\Scrubber;
 use App\Query\IssueBriefFormatter;
 use App\Query\IssueBriefQuery;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -184,6 +185,83 @@ final class IssueBriefFormatterTest extends TestCase
         self::assertSame($value, self::decode($json)['exceptions'][0]['message']);
     }
 
+    public function testMasksSecretsInEveryText(): void
+    {
+        $secret = implode('-', ['synthetic', 'value', '42']);
+        $text = "GET https://app:$secret@example.invalid/?token=$secret";
+        $exception = self::exception($text, $text, 1);
+        $exception['frames'][0] = ['file' => $text, 'line' => 1, 'column' => null, 'function' => $text, 'source' => ['before' => [$text], 'line' => $text, 'after' => [$text]]];
+        $brief = self::brief([$exception]);
+        $brief['project'] = $brief['title'] = $brief['culprit'] = $brief['message'] = $text;
+        $brief['releases'] = $brief['environments'] = $brief['notPrinted'] = [$text];
+        $brief['event'] = ['id' => str_repeat('a', 32), 'occurredAt' => '2026-10-02T10:00:00+00:00', 'platform' => $text, 'release' => $text, 'environment' => $text];
+        $brief['tags'] = [['key' => $text, 'values' => [['value' => $text, 'count' => 1]]]];
+
+        foreach ([true, false] as $asJson) {
+            $output = self::format($brief, $asJson, 20000);
+
+            self::assertStringNotContainsString($secret, $output);
+            self::assertSame(19, substr_count($output, 'GET https://example.invalid/?token=[filtered]'));
+        }
+    }
+
+    public function testKeepsAnEventIdThatContainsACardNumber(): void
+    {
+        $brief = self::brief([]);
+        $id = '4111111111111111'.str_repeat('a', 16);
+        $brief['event'] = ['id' => $id, 'occurredAt' => '2026-10-02T10:00:00+00:00', 'platform' => 'php', 'release' => null, 'environment' => null];
+
+        self::assertStringContainsString('Newest event: '.$id, self::format($brief, false, 8000));
+    }
+
+    public function testKeepsATextWithInvalidUtf8(): void
+    {
+        $brief = self::brief([]);
+        $brief['message'] = "Zo\xEB is lost";
+
+        self::assertStringContainsString('Message: Zo? is lost', self::format($brief, false, 8000));
+        self::assertSame('Zo? is lost', self::decode(self::format($brief, true, 8000))['message']);
+    }
+
+    public function testKeepsTheLargestBriefThatFitsAnyLimit(): void
+    {
+        $exceptions = [];
+        foreach ([80, 40, 10] as $frameCount) {
+            $exception = self::exception('E', 'm', $frameCount);
+            $exception['frames'] = array_fill(0, $frameCount, ['file' => 'a', 'line' => null, 'column' => null, 'function' => null, 'source' => null]);
+            $exceptions[] = $exception;
+        }
+        $brief = self::brief($exceptions);
+        $larger = self::format($brief, false, 20000);
+
+        for ($limit = \strlen($larger); $limit >= 700; --$limit) {
+            $output = self::format($brief, false, $limit);
+
+            self::assertLessThanOrEqual($limit, \strlen($output));
+            if (\strlen($larger) <= $limit) {
+                self::assertSame($larger, $output);
+            }
+            $larger = $output;
+        }
+    }
+
+    public function testCutsManyFramesInTime(): void
+    {
+        $quarter = self::brief([self::exception('PaymentError', 'Declined', 500)]);
+        $whole = self::brief([self::exception('PaymentError', 'Declined', 2000)]);
+
+        $attempts = 0;
+        do {
+            $startedAt = hrtime(true);
+            self::format($quarter, true, IssueBriefFormatter::MIN_BYTES);
+            $quarterEndedAt = hrtime(true);
+            self::format($whole, true, IssueBriefFormatter::MIN_BYTES);
+            $growth = (hrtime(true) - $quarterEndedAt) / ($quarterEndedAt - $startedAt);
+        } while ($growth >= 8.0 && ++$attempts < 3);
+
+        self::assertLessThan(8.0, $growth, 'Four times the frames must not take eight times longer.');
+    }
+
     public function testRejectsALimitThatNoBriefFits(): void
     {
         $this->expectException(\LogicException::class);
@@ -196,7 +274,7 @@ final class IssueBriefFormatterTest extends TestCase
      */
     private static function format(array $brief, bool $asJson, int $maxBytes): string
     {
-        return (new IssueBriefFormatter())->format($brief, $asJson, $maxBytes);
+        return (new IssueBriefFormatter(new Scrubber()))->format($brief, $asJson, $maxBytes);
     }
 
     /**
