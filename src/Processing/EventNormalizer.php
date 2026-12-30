@@ -165,7 +165,7 @@ final class EventNormalizer
 
         $lines = [];
         foreach (\array_slice(array_values($value), -self::MAX_CONTEXT_LINES) as $line) {
-            $lines[] = \is_string($line) ? mb_substr($line, 0, 1024) : '';
+            $lines[] = \is_string($line) ? Text::cut($line, 1024) : '';
         }
 
         return $lines;

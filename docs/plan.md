@@ -42,7 +42,7 @@ SHA-256 of the parts → `Issue`. A new event on a resolved issue reopens it as 
 
 ## Scrubbing
 
-Before anything is stored: keys matching `password|passwd|secret|token|api_?key|auth|cookie|session|csrf|dsn|private` are replaced with `[filtered]` at any depth, `Authorization` and `Cookie` headers dropped, card numbers (Luhn) and IBANs masked in strings, `user.ip_address` dropped. Query strings go through the same key filter.
+Before anything is stored: values of secret keys are replaced with `[filtered]` at any depth and in `key=value` pairs inside text, passwords in `scheme://user:password@host` too, `Authorization` and `Cookie` headers dropped, card numbers (Luhn) and IBANs masked in strings, `user.ip_address` dropped. The key names and the limits are listed in [sentry-protocol.md](sentry-protocol.md#what-is-masked).
 
 ## UI
 

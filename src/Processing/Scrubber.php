@@ -8,10 +8,22 @@ final class Scrubber
 {
     public const string FILTERED = '[filtered]';
 
-    private const string SENSITIVE_KEY = '/password|passwd|secret|token|api[-_]?key|(?<![a-zA-Z\d])auth(?![a-zA-Z\d])|authori[sz]ation|basic[-_]?auth|bearer|cookie|session|csrf|dsn|private/i';
+    /** Parts of a key written as _snake_case_, so underscores on both sides mean a separate word. */
+    private const array SENSITIVE_NAMES = [
+        '_pass_', 'password', 'passwd', 'passphrase', 'pwd', 'credential', 'secret', 'token', 'jwt',
+        'api_key', 'apikey', 'access_key', 'accesskey', '_auth_', 'basicauth', 'authorization', 'authorisation', 'bearer',
+        'cookie', 'session', 'csrf', 'dsn', 'private', 'database_url', 'databaseurl', 'database_uri', 'databaseuri',
+    ];
+    private const array HARMLESS_NAMES = [
+        'tokenize', 'tokenizing', 'tokenization', 'tokenise', 'tokenising', 'tokenisation',
+        'max_tokens', 'max_new_tokens', 'min_tokens', 'num_tokens', 'total_tokens', 'prompt_tokens', 'completion_tokens',
+        'input_tokens', 'output_tokens', 'cached_tokens', 'reasoning_tokens',
+    ];
+    private const array WORD_BREAKS = ['/(?<=[a-z])(?=[A-Z])|(?=Pass)/', '/[^a-zA-Z]++/'];
     private const array DROPPED_HEADERS = ['authorization', 'cookie', 'set-cookie', 'proxy-authorization', 'x-forwarded-for', 'x-real-ip', 'forwarded', 'cf-connecting-ip', 'true-client-ip'];
     private const string FORM_BODY = '/^\s*+[^\s"{<=]*+=/';
     private const string JSON_BODY = '/^(?:\xEF\xBB\xBF)?\s*+[{\[]/';
+    private const string TEXT_BETWEEN_JSON_QUOTES = '/(?:[^"\\\\]++|\\\\.)++/s';
 
     public function scrubEvent(NormalizedEvent $event): NormalizedEvent
     {
@@ -60,31 +72,65 @@ final class Scrubber
 
     public function isSensitiveKey(string $key): bool
     {
-        return 1 === preg_match(self::SENSITIVE_KEY, $key);
+        $name = preg_replace(self::WORD_BREAKS, '_', '_'.$key.'_');
+        if (null === $name) {
+            return true;
+        }
+
+        $name = str_replace(self::HARMLESS_NAMES, '', strtolower($name));
+        foreach (self::SENSITIVE_NAMES as $sensitive) {
+            if (str_contains($name, $sensitive)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function scrubString(string $value): string
     {
-        return NumberMasker::mask($value);
+        return NumberMasker::mask($this->filterText($value));
     }
 
     public function scrubQueryString(string $query): string
     {
-        return NumberMasker::mask($this->filterQuery($query), TextEncoding::Url);
+        return NumberMasker::mask($this->filterText($this->filterQuery($query)), TextEncoding::Url);
     }
 
     public function scrubUrl(string $url): string
     {
-        return NumberMasker::mask($this->filterUrl($url), TextEncoding::Url);
+        return NumberMasker::mask($this->filterText($this->filterUrl($url)), TextEncoding::Url);
     }
 
     public function scrubBody(string $body): string
     {
         return match (true) {
             1 === preg_match(self::FORM_BODY, $body) => $this->scrubQueryString($body),
-            1 === preg_match(self::JSON_BODY, $body) => NumberMasker::mask(JsonSecretFilter::filter($body, $this->isSensitiveKey(...)), TextEncoding::Json),
+            1 === preg_match(self::JSON_BODY, $body) => NumberMasker::mask($this->filterJson($body), TextEncoding::Json),
             default => $this->scrubString($body),
         };
+    }
+
+    private function filterText(string $text): string
+    {
+        return TextSecretFilter::filter($text, $this->isSensitiveKey(...));
+    }
+
+    /**
+     * Reads each string of correct JSON on its own, so a masked value never takes the closing quote with it.
+     */
+    private function filterJson(string $json): string
+    {
+        $json = JsonSecretFilter::filter($json, $this->isSensitiveKey(...));
+        if (!JsonSecretFilter::isValid($json)) {
+            return $this->filterText($json);
+        }
+
+        return preg_replace_callback(
+            self::TEXT_BETWEEN_JSON_QUOTES,
+            fn (array $match): string => $this->filterText($match[0]),
+            $json,
+        ) ?? self::FILTERED;
     }
 
     /**
@@ -268,12 +314,7 @@ final class Scrubber
         foreach ($exceptions as $exception) {
             $frames = [];
             foreach ($exception['frames'] as $frame) {
-                foreach (['pre_context', 'context_line', 'post_context', 'vars'] as $field) {
-                    if (isset($frame[$field])) {
-                        $frame[$field] = $this->scrub($frame[$field]);
-                    }
-                }
-                $frames[] = $frame;
+                $frames[] = $this->scrubFrame($frame);
             }
 
             $exception['type'] = null === $exception['type'] ? null : $this->scrubString($exception['type']);
@@ -284,5 +325,28 @@ final class Scrubber
         }
 
         return $scrubbed;
+    }
+
+    /**
+     * Numbers in file names stay, because the names decide about grouping.
+     *
+     * @param array<string, mixed> $frame
+     *
+     * @return array<string, mixed>
+     */
+    private function scrubFrame(array $frame): array
+    {
+        foreach (['filename', 'abs_path'] as $field) {
+            if (\is_string($frame[$field] ?? null)) {
+                $frame[$field] = $this->filterText($frame[$field]);
+            }
+        }
+        foreach (['pre_context', 'context_line', 'post_context', 'vars'] as $field) {
+            if (isset($frame[$field])) {
+                $frame[$field] = $this->scrub($frame[$field]);
+            }
+        }
+
+        return $frame;
     }
 }

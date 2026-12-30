@@ -25,7 +25,7 @@ final class JsonSecretFilter
      */
     public static function filter(string $json, \Closure $isSecretKey): string
     {
-        $pattern = json_validate(ltrim($json, self::BYTE_ORDER_MARK), flags: \JSON_INVALID_UTF8_IGNORE) ? self::KEY : self::LOOSE_KEY;
+        $pattern = self::isValid($json) ? self::KEY : self::LOOSE_KEY;
         $filtered = '';
         $offset = 0;
         while (1 === ($found = preg_match($pattern, $json, $match, \PREG_OFFSET_CAPTURE, $offset))) {
@@ -39,6 +39,11 @@ final class JsonSecretFilter
         }
 
         return $filtered.(false === $found ? Scrubber::FILTERED : substr($json, $offset));
+    }
+
+    public static function isValid(string $json): bool
+    {
+        return json_validate(ltrim($json, self::BYTE_ORDER_MARK), flags: \JSON_INVALID_UTF8_IGNORE);
     }
 
     private static function findValueEnd(string $json, int $offset): int

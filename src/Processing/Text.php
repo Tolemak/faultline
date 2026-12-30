@@ -27,10 +27,15 @@ final class Text
     }
 
     /**
-     * Drops a long number that the limit would cut, because its rest is too short for the NumberMasker to recognise.
+     * Masks passwords in URLs first and drops a long number that the limit would cut, because a part of either can no longer be recognised.
      */
-    private static function cut(string $text, int $maxLength): string
+    public static function cut(string $text, int $maxLength): string
     {
+        if (mb_strlen($text) <= $maxLength) {
+            return $text;
+        }
+
+        $text = TextSecretFilter::filterPasswords($text);
         $head = mb_substr($text, 0, $maxLength);
         if (1 !== preg_match('/^[ +-]?\d/', substr($text, \strlen($head), 2))) {
             return $head;

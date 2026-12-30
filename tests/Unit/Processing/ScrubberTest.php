@@ -588,6 +588,13 @@ final class ScrubberTest extends TestCase
         yield 'JSON quotes' => ['{', '"', ':"4111\u00201111\u00201111\u00201111'];
         yield 'JSON colons' => ['{', 'a:', '"4111\u00201111\u00201111\u00201111'];
         yield 'spaces after JSON quotes' => ['{', '"          ', '"4111\u00201111\u00201111\u00201111'];
+        yield 'passwords without a host' => ['', '://a:', ' x 4111 1111 1111 1111'];
+        yield 'encoded passwords without a host' => ['', '%3A%2F%2Fa%3A', ' x 4111 1111 1111 1111'];
+        yield 'long name of a secret without a value' => ['', 'token', ' x 4111 1111 1111 1111'];
+        yield 'harmless pairs' => ['x ', 'a=', ' x 4111 1111 1111 1111'];
+        yield 'backslashes in plain text' => ['x ', '\\', ' x 4111 1111 1111 1111'];
+        yield 'nested percent signs' => ['x ', '%25', ' x 4111 1111 1111 1111'];
+        yield 'percent sign encoded many times' => ['x %', '25', ' x 4111 1111 1111 1111'];
     }
 
     #[DataProvider('hostileBodies')]
@@ -618,6 +625,27 @@ final class ScrubberTest extends TestCase
         $stored = self::scrubBodyInLinearTime('{', '"x":"oops,"token":"abc",', $count);
 
         self::assertTrue('{'.str_repeat('"x":"oops,"token":"[filtered]",', $count) === $stored, 'Only the tokens may change.');
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function repeatedSecretsInText(): iterable
+    {
+        yield 'pairs' => ['/a?token=abc ', '/a?token=[filtered] '];
+        yield 'encoded pairs' => ['%3Ftoken%3Dabc%26', '%3Ftoken%3D[filtered]%26'];
+        yield 'quoted values' => ['token="a b" ', 'token=[filtered] '];
+        yield 'passwords' => ['db://u:abc@h/x ', 'db://u:[filtered]@h/x '];
+    }
+
+    #[DataProvider('repeatedSecretsInText')]
+    public function testMegabyteOfSecretsInPlainTextIsFilteredInTime(string $repeated, string $stored): void
+    {
+        $count = intdiv(1_048_576, \strlen($repeated));
+
+        $result = self::scrubBodyInLinearTime('x ', $repeated, $count);
+
+        self::assertTrue('x '.str_repeat($stored, $count) === $result, 'Only the secrets may change.');
     }
 
     public function testExceptionTypeScrubbed(): void
