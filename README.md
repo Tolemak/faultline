@@ -22,6 +22,7 @@ Live demo (read-only, one-click login): [faultline-demo.tolemak.pl](https://faul
 | [docs/plan.md](docs/plan.md) | The original plan: stack, protocol scope, domain, grouping, security, phases |
 | [docs/first-event.md](docs/first-event.md) | First event step by step |
 | [docs/demo.md](docs/demo.md) | How to run a read-only demo with sample data |
+| [docs/postgresql-19.md](docs/postgresql-19.md) | How to move the database from PostgreSQL 18 to 19, and back |
 
 ## Development
 
