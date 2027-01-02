@@ -22,7 +22,7 @@ Demo na żywo (tylko do odczytu, logowanie jednym kliknięciem): [faultline-demo
 | [docs/plan.md](docs/plan.md) | Pierwotny plan (po angielsku): stack, zakres protokołu, domena, grupowanie, bezpieczeństwo, etapy |
 | [docs/first-event.pl.md](docs/first-event.pl.md) | Pierwsze zdarzenie krok po kroku |
 | [docs/demo.pl.md](docs/demo.pl.md) | Jak uruchomić demo tylko do odczytu z przykładowymi danymi |
-| [docs/postgresql-19.pl.md](docs/postgresql-19.pl.md) | Jak przenieść bazę z PostgreSQL 18 na 19 i wrócić |
+| [docs/postgresql-19.pl.md](docs/postgresql-19.pl.md) | Przejście na PostgreSQL 19 |
 
 ## Rozwój
 
